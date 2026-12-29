@@ -76,6 +76,20 @@ final class ClipboardHelper {
   }
 
   static String readLatest(Context c, int maxAgeMinutes) {
+    ClipSnapshot snap = snapshot(c, maxAgeMinutes);
+    return snap == null ? null : snap.text;
+  }
+
+  static final class ClipSnapshot {
+    final String text;
+    final String sig;
+    ClipSnapshot(String text, String sig) {
+      this.text = text;
+      this.sig = sig;
+    }
+  }
+
+  static ClipSnapshot snapshot(Context c, int maxAgeMinutes) {
     try {
       ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
       if (cm == null || !cm.hasPrimaryClip()) return null;
@@ -83,17 +97,38 @@ final class ClipboardHelper {
       if (clip == null || clip.getItemCount() == 0) return null;
       ClipDescription desc = clip.getDescription();
       if (isSensitive(desc)) return null;
-      if (maxAgeMinutes > 0 && desc != null && desc.getTimestamp() > 0) {
-        long ageMs = System.currentTimeMillis() - desc.getTimestamp();
+      long ts = desc != null ? desc.getTimestamp() : 0L;
+      if (maxAgeMinutes > 0 && ts > 0) {
+        long ageMs = System.currentTimeMillis() - ts;
         if (ageMs > maxAgeMinutes * 60_000L) return null;
       }
       CharSequence t = clip.getItemAt(0).coerceToText(c);
       if (t == null) return null;
       String s = t.toString().trim();
-      return s.isEmpty() ? null : s;
+      if (s.isEmpty()) return null;
+      String sig = ts + ":" + s.hashCode() + ":" + s.length();
+      return new ClipSnapshot(s, sig);
     } catch (RuntimeException ignored) {
       return null;
     }
+  }
+
+  static ClipSnapshot readUnconsumed(Context c, int maxAgeMinutes) {
+    ClipSnapshot snap = snapshot(c, maxAgeMinutes);
+    if (snap == null) return null;
+    String consumed = ModelStore.saved(c, "clip_consumed_sig", "");
+    return snap.sig.equals(consumed) ? null : snap;
+  }
+
+  static void markConsumed(Context c, String sig) {
+    if (sig != null && !sig.isEmpty()) {
+      c.getSharedPreferences("amin", 0).edit().putString("clip_consumed_sig", sig).apply();
+    }
+  }
+
+  static void markCurrentConsumed(Context c) {
+    ClipSnapshot snap = snapshot(c, 0);
+    if (snap != null) markConsumed(c, snap.sig);
   }
 
   static List<Entity> extractEntities(String raw) {

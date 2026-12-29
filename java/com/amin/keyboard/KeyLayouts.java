@@ -8,7 +8,17 @@ final class KeyLayouts {
 
   /** Exact 3-row Gboard 18.0.3 layouts (no 7-per-row large mode). */
   static String[] letters(String lang) {
-    if ("tg".equals(lang)) return new String[] {"йқукенгшҳзхъ", "фҷвапролджэ", "ячсмитӣбю"};
+    return letters(lang, "gboard");
+  }
+
+  static String[] letters(String lang, String tgVariant) {
+    if ("tg".equals(lang)) {
+      if ("full".equals(tgVariant)) {
+        // All 35 Tajik letters directly accessible: ӯ next to у, ё between к and е, ғ between н and г.
+        return new String[] {"йқуӯкёенғгшҳзхъ", "фҷвапролджэ", "ячсмитӣбю"};
+      }
+      return new String[] {"йқукенгшҳзхъ", "фҷвапролджэ", "ячсмитӣбю"};
+    }
     if ("ru".equals(lang)) return new String[] {"йцукенгшщзхъ", "фывапролджэ", "ячсмитьбюё"};
     if ("fa".equals(lang)) return new String[] {"ضصثقفغعهخحجچ", "شسیبلاتنمکگ", "ظطزرذدئوپژآ"};
     return new String[] {"qwertyuiop", "asdfghjkl", "zxcvbnm"};

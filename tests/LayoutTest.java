@@ -50,6 +50,11 @@ public final class LayoutTest {
     check("щ".equals(KeyLayouts.longPress("tg", "ҳ", 0, 8, false, false)[0]), "ҳ->щ");
     check("ы".equals(KeyLayouts.longPress("tg", "ҷ", 1, 1, false, false)[0]), "ҷ->ы");
     check("ь".equals(KeyLayouts.longPress("tg", "ӣ", 2, 6, false, false)[0]), "ӣ->ь");
+    // Verify full 35-letter Tajik variant
+    String[] tgFull = KeyLayouts.letters("tg", "full");
+    check(tgFull.length == 3, "Full Tajik must be 3 rows");
+    check(tgFull[0].equals("йқуӯкёенғгшҳзхъ"), "Full row 1 mismatch: " + tgFull[0]);
+    check(tgFull[0].length() + tgFull[1].length() + tgFull[2].length() == 35, "Full Tajik must have 35 separate keys");
     String sym = flat(KeyLayouts.symbols(false)) + flat(KeyLayouts.symbols(true));
     for (char c : "0123456789!@#$%^&*()-_=+[]{};:'\",.<>/?\\|`~".toCharArray())
       check(sym.indexOf(c) >= 0, "Missing symbol " + c);

@@ -271,7 +271,11 @@ final class Palette {
   }
 
   static int gap(Context c) {
-    return "wide".equals(ModelStore.saved(c, "key_spacing", "normal")) ? 2 : 1;
+    String sp = ModelStore.saved(c, "key_spacing", "normal");
+    if ("max".equals(sp)) return 6;
+    if ("large".equals(sp)) return 4;
+    if ("wide".equals(sp)) return 2;
+    return 1;
   }
 
   static int radius(Context c) {
@@ -281,7 +285,7 @@ final class Palette {
   static float fontScale(Context c) {
     try {
       int pct = Integer.parseInt(ModelStore.saved(c, "key_font_scale", "100"));
-      return Math.max(0.8f, Math.min(1.35f, pct / 100f));
+      return Math.max(0.8f, Math.min(1.75f, pct / 100f));
     } catch (Exception e) {
       return 1f;
     }

@@ -60,7 +60,7 @@ public final class AminIme extends InputMethodService {
         return super.performAccessibilityAction(host,action,args);
       if (!currentEntry(host)) return false;
       if (scroller!=null) scroller.panelInput.accessibilityClick(host);
-      if (host == lastHoverCommitKey && SystemClock.uptimeMillis() - lastHoverCommitMs < 400) {
+      if (host == lastHoverCommitKey && SystemClock.uptimeMillis() - lastHoverCommitMs < 650) {
         lastHoverCommitKey = null;
         return true;
       }
@@ -121,7 +121,7 @@ public final class AminIme extends InputMethodService {
   private boolean liftToTypeActive() {
     return !destroyed
         && !voiceRunning
-        && ModelStore.option(this, "lift_to_type", false)
+        && ModelStore.option(this, "lift_to_type", true)
         && keySpeech != null
         && keySpeech.readerActive();
   }
@@ -417,7 +417,7 @@ public final class AminIme extends InputMethodService {
 
   private int height() {
     try {
-      return Math.max(48, Math.min(64, Integer.parseInt(ModelStore.saved(this, "height", "48"))));
+      return Math.max(48, Math.min(80, Integer.parseInt(ModelStore.saved(this, "height", "48"))));
     } catch (Exception e) {
       return 48;
     }
@@ -459,7 +459,12 @@ public final class AminIme extends InputMethodService {
 
   private List<Object> rendered;
   private List<Object> appearance() {
-    return Arrays.<Object>asList(page,lang(),Ui.tj(this),enterAction(),voiceLanguage(),height(),
+    ClipboardHelper.ClipSnapshot pending =
+        (!secretField() && ModelStore.option(this, "auto_paste_chip", true))
+            ? ClipboardHelper.readUnconsumed(this, ModelStore.number(this, "clipboard_retention_min", 60))
+            : null;
+    return Arrays.<Object>asList(page,lang(),ModelStore.saved(this,"tg_layout_variant","gboard"),
+        Ui.tj(this),enterAction(),voiceLanguage(),height(),
         Palette.index(this),Palette.batterySaverActive(this),Palette.borders(this),
         Palette.gap(this),Palette.radius(this),Palette.fontScale(this),
         ModelStore.option(this,"number_row",true),
@@ -472,8 +477,7 @@ public final class AminIme extends InputMethodService {
         ModelStore.option(this,"show_comma_key",true),
         ModelStore.option(this,"show_period_key",true),
         ModelStore.option(this,"show_emoji_key",false),
-        ModelStore.option(this,"auto_paste_chip",true),
-        ModelStore.saved(this,"one_handed_mode","off"),
+        pending == null ? "" : pending.sig,
         ModelStore.saved(this,"voice_engine","offline"),
         secretField());
   }
@@ -489,41 +493,10 @@ public final class AminIme extends InputMethodService {
     Palette palette = Palette.of(this);
     scroller.setBackgroundColor(palette.bg);
     scroller.scrollTo(0, 0);
-    String oneHand = ModelStore.saved(this, "one_handed_mode", "off");
-    LinearLayout shell = row();
-    shell.setBackgroundColor(palette.bg);
-    scroller.removeAllViews();
-    scroller.addView(shell, new ScrollView.LayoutParams(-1, -2));
     root = Ui.column(this);
     root.setPadding(Ui.dp(this, 2), Ui.dp(this, 5), Ui.dp(this, 2), Ui.dp(this, 3));
-    if ("left".equals(oneHand) || "right".equals(oneHand)) {
-      LinearLayout side = Ui.column(this);
-      side.setGravity(Gravity.CENTER);
-      ImageButton expand = icon(side, "left".equals(oneHand) ? "next" : "previous",
-          t("Выключить режим одной руки", "Қатъ кардани реҷаи якдаста"), 0, () -> {
-            getSharedPreferences("amin", 0).edit().putString("one_handed_mode", "off").apply();
-            build();
-          });
-      expand.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
-      ImageButton flip = icon(side, "globe",
-          t("Переместить клавиатуру", "Гузаронидани клавиатура"), 0, () -> {
-            getSharedPreferences("amin", 0).edit()
-                .putString("one_handed_mode", "left".equals(oneHand) ? "right" : "left").apply();
-            build();
-          });
-      flip.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
-      LinearLayout.LayoutParams mainLp = new LinearLayout.LayoutParams(0, -2, 8.6f);
-      LinearLayout.LayoutParams sideLp = new LinearLayout.LayoutParams(0, -1, 1.4f);
-      if ("left".equals(oneHand)) {
-        shell.addView(root, mainLp);
-        shell.addView(side, sideLp);
-      } else {
-        shell.addView(side, sideLp);
-        shell.addView(root, mainLp);
-      }
-    } else {
-      shell.addView(root, new LinearLayout.LayoutParams(-1, -2));
-    }
+    scroller.removeAllViews();
+    scroller.addView(root, new ScrollView.LayoutParams(-1, -2));
     LinearLayout bar = row();
     bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
     root.addView(bar);
@@ -559,10 +532,18 @@ public final class AminIme extends InputMethodService {
       icon(bar, "settings", t("Настройки", "Танзимот"), 1, () -> settings(false));
     if (page == 0 && !secretField() && ModelStore.option(this, "auto_paste_chip", true)) {
       int maxAge = ModelStore.number(this, "clipboard_retention_min", 60);
-      String latest = ClipboardHelper.readLatest(this, maxAge);
-      if (latest != null) {
-        String chip = ClipboardHelper.chipLabel(latest, 16);
-        Button cb = key(bar, chip, t("Вставить: ", "Гузоштан: ") + chip, 2.4f, () -> insert(latest));
+      final ClipboardHelper.ClipSnapshot snap = ClipboardHelper.readUnconsumed(this, maxAge);
+      if (snap != null) {
+        String chip = ClipboardHelper.chipLabel(snap.text, 16);
+        final Button[] holder = new Button[1];
+        Button cb = key(bar, chip, t("Вставить: ", "Гузоштан: ") + chip, 2.4f, () -> {
+          if (insert(snap.text)) {
+            ClipboardHelper.markConsumed(this, snap.sig);
+            if (holder[0] != null) holder[0].setVisibility(View.GONE);
+            rendered = appearance();
+          }
+        });
+        holder[0] = cb;
         cb.setBackground(Ui.states(this, palette.tint, true));
         cb.setTextColor(palette.accent);
         fit(cb, Math.round(13 * fScale));
@@ -608,7 +589,9 @@ public final class AminIme extends InputMethodService {
             () -> insert(e)));
       }
     } else {
-      String[] rows = page == 0 ? KeyLayouts.letters(lang()) : KeyLayouts.symbols(page == 3);
+      String[] rows = page == 0
+          ? KeyLayouts.letters(lang(), ModelStore.saved(this, "tg_layout_variant", "gboard"))
+          : KeyLayouts.symbols(page == 3);
       if (fa && page == 1) {
         rows[0]="۱۲۳۴۵۶۷۸۹۰";
         rows[2]=".،؟!؛'\"/:;=";
@@ -643,7 +626,8 @@ public final class AminIme extends InputMethodService {
                     }
                   });
           entry(b);
-          b.setPadding(Ui.dp(this, 1), 0, Ui.dp(this, 1), 0);
+          int hPad = chars.length() > 12 ? 0 : Ui.dp(this, 1);
+          b.setPadding(hPad, 0, hPad, 0);
           b.setSingleLine(true);
           fit(b, Math.round(25 * fScale));
           b.setTypeface(android.graphics.Typeface.DEFAULT);
@@ -1193,8 +1177,9 @@ public final class AminIme extends InputMethodService {
     b.setHorizontallyScrolling(false);
     b.setMaxLines(1);
     b.setEllipsize(null);
+    int hi = Math.max(12, Math.min(48, max));
     b.setAutoSizeTextTypeUniformWithConfiguration(
-        9, max, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
+        8, hi, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
   }
 
   private String caseOf(String s) {
@@ -1509,7 +1494,9 @@ public final class AminIme extends InputMethodService {
         return;
       }
       CharSequence text = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
-      if (text != null) insert(text.toString());
+      if (text != null) {
+        if (insert(text.toString())) ClipboardHelper.markCurrentConsumed(this);
+      }
     } catch (Exception e) {
       announce(t("Буфер обмена недоступен", "Буфери мубодила дастрас нест"));
     }
@@ -1878,7 +1865,8 @@ public final class AminIme extends InputMethodService {
     final java.util.concurrent.CountDownLatch doneLatch = new java.util.concurrent.CountDownLatch(1);
     final StringBuilder finalBuf = new StringBuilder();
     final String[] errHolder = new String[] {""};
-    final int[] committedLen = new int[] {0};
+    final java.util.concurrent.atomic.AtomicBoolean liveDone = new java.util.concurrent.atomic.AtomicBoolean(false);
+    final boolean[] hadComposing = new boolean[] {false};
 
     GeminiLiveEngine.LiveSession session =
         new GeminiLiveEngine.LiveSession(
@@ -1887,21 +1875,17 @@ public final class AminIme extends InputMethodService {
             new GeminiLiveEngine.Callback() {
               @Override
               public void onInterim(String finalText, String interimText) {
-                if (cancelRequested || token != generation) return;
-                String shownText = (finalText + (interimText.isEmpty() ? "" : (finalText.isEmpty() ? "" : " ") + interimText)).trim();
+                if (cancelRequested || token != generation || liveDone.get()) return;
+                final String shownText =
+                    (finalText + (interimText.isEmpty() ? "" : (finalText.isEmpty() ? "" : " ") + interimText)).trim();
                 ui.post(() -> {
-                  if (token != generation || cancelRequested) return;
+                  if (token != generation || cancelRequested || liveDone.get()) return;
                   if (voiceText != null) voiceText.setText(shownText);
-                  if (realtimeInsert && !secretField() && target == getCurrentInputConnection()) {
+                  if (realtimeInsert && !shownText.isEmpty() && !secretField() && target == getCurrentInputConnection()) {
                     try {
-                      if (finalText.length() > committedLen[0]) {
-                        String delta = finalText.substring(committedLen[0]);
-                        committedLen[0] = finalText.length();
-                        target.finishComposingText();
-                        target.commitText(delta, 1);
-                      }
-                      if (!interimText.isEmpty()) target.setComposingText(interimText, 1);
-                      else target.finishComposingText();
+                      // Single atomic composing replacement — never duplicates text!
+                      target.setComposingText(shownText, 1);
+                      hadComposing[0] = true;
                     } catch (RuntimeException ignored) {
                     }
                   }
@@ -1910,6 +1894,7 @@ public final class AminIme extends InputMethodService {
 
               @Override
               public void onDone(String finalText, String diag, String error) {
+                liveDone.set(true);
                 lastVoiceDiag = diag;
                 getSharedPreferences("amin", 0).edit().putString("last_gemini_diag", diag).apply();
                 finalBuf.setLength(0);
@@ -1992,22 +1977,30 @@ public final class AminIme extends InputMethodService {
       final String fullText = finalBuf.toString().trim();
       final String err = errHolder[0];
       ui.post(() -> {
+        liveDone.set(true);
         voiceRunning = false;
         if (keySpeech != null) keySpeech.setMuted(false);
         if (destroyed || !shown) return;
         boolean cancelled = cancelRequested;
         build();
         try {
-          if (realtimeInsert && token == generation && target == getCurrentInputConnection()) {
-            target.finishComposingText();
-            if (!cancelled && !fullText.isEmpty() && fullText.length() > committedLen[0]) {
-              String tail = fullText.substring(committedLen[0]);
-              target.commitText(tail, 1);
-              clipHelper.recordInsert(tail);
+          if (token == generation && !secretField() && target == getCurrentInputConnection()) {
+            if (realtimeInsert) {
+              if (cancelled || fullText.isEmpty()) {
+                if (hadComposing[0]) {
+                  target.setComposingText("", 1);
+                  target.finishComposingText();
+                }
+              } else {
+                // Atomically replace any composing text with the single final string.
+                target.setComposingText(fullText, 1);
+                target.finishComposingText();
+                clipHelper.recordInsert(fullText);
+              }
+            } else if (!cancelled && !fullText.isEmpty()) {
+              target.commitText(fullText, 1);
+              clipHelper.recordInsert(fullText);
             }
-          } else if (!cancelled && !fullText.isEmpty() && token == generation && !secretField() && target == getCurrentInputConnection()) {
-            target.commitText(fullText, 1);
-            clipHelper.recordInsert(fullText);
           }
         } catch (RuntimeException ignored) {
         }

@@ -284,7 +284,8 @@ final class GeminiLiveEngine {
     private final String customVocab;
     private final Callback callback;
     private final LiveConfig cfg;
-    private final Handler timer = new Handler(Looper.getMainLooper());
+    private final android.os.HandlerThread timerThread;
+    private final Handler timer;
     private final SecureRandom rng = new SecureRandom();
     private final Object sendLock = new Object();
     private final List<String> pending = new ArrayList<String>();
@@ -317,6 +318,9 @@ final class GeminiLiveEngine {
       this.customVocab = ModelStore.saved(c, "gemini_custom_vocab", "");
       this.callback = callback;
       this.cfg = resolveConfig(this.model, this.thinkingLevel);
+      this.timerThread = new android.os.HandlerThread("AminGeminiTimer");
+      this.timerThread.start();
+      this.timer = new Handler(this.timerThread.getLooper());
     }
 
     void start() {
@@ -631,8 +635,23 @@ final class GeminiLiveEngine {
     void close() {
       closed = true;
       timer.removeCallbacks(finishRunnable);
-      closeSocket(socket);
+      final SSLSocket s = socket;
       socket = null;
+      wsOut = null;
+      closeSocketAsync(s);
+      try {
+        timerThread.quitSafely();
+      } catch (RuntimeException ignored) {
+      }
+    }
+
+    private void closeSocketAsync(final SSLSocket s) {
+      if (s == null) return;
+      if (Looper.myLooper() == Looper.getMainLooper()) {
+        new Thread(() -> closeSocket(s), "AminGeminiClose").start();
+      } else {
+        closeSocket(s);
+      }
     }
 
     private void closeSocket(SSLSocket s) {

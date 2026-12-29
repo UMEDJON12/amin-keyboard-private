@@ -24,8 +24,9 @@ final class BoardPreview extends View {
     Context c = getContext();
     p = Palette.of(c);
     String lang = ModelStore.saved(c, "layout", "tg");
+    String tgVar = ModelStore.saved(c, "tg_layout_variant", "gboard");
     digits = ModelStore.option(c, "number_row", true);
-    rows = KeyLayouts.letters(lang);
+    rows = KeyLayouts.letters(lang, tgVar);
     heavy = ModelStore.option(c, "heavy_letters", false);
     tajik = lang.equals("tg");
     highlightTajik = tajik && ModelStore.option(c, "highlight_tajik_letters", false);
@@ -33,13 +34,15 @@ final class BoardPreview extends View {
     code = lang;
     clipboard = ModelStore.option(c, "toolbar_clipboard", true);
     settings = ModelStore.option(c, "toolbar_settings", true);
-    gap = Palette.gap(c) * .85f;
+    gap = Palette.gap(c) * .65f;
     corner = Palette.radius(c) * .58f;
     fontScale = Palette.fontScale(c);
+    String hVal = ModelStore.saved(c, "height", "48");
     rowHeight =
-        "64".equals(ModelStore.saved(c, "height", "48"))
-            ? 38
-            : "56".equals(ModelStore.saved(c, "height", "48")) ? 34 : 30;
+        "80".equals(hVal) ? 46
+        : "72".equals(hVal) ? 42
+        : "64".equals(hVal) ? 38
+        : "56".equals(hVal) ? 34 : 30;
     setContentDescription(
         Ui.t(c, "Образец клавиатуры. ", "Намунаи клавиатура. ")
             + language

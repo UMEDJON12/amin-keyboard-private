@@ -391,16 +391,21 @@ public final class SettingsActivity extends Activity {
         keys,
         t("Расстояние между клавишами", "Фосилаи байни тугмаҳо"),
         "key_spacing",
-        new String[] {"normal", "wide"},
-        new String[] {t("Обычное", "Одатӣ"), t("Увеличенное", "Зиёд")},
+        new String[] {"normal", "wide", "large", "max"},
+        new String[] {
+          t("Обычное (1 dp)", "Одатӣ (1 dp)"),
+          t("Среднее (2 dp)", "Миёна (2 dp)"),
+          t("Большое (4 dp)", "Калон (4 dp)"),
+          t("Максимальное (6 dp)", "Максимум (6 dp)")
+        },
         "normal",
         false);
     selector(
         keys,
         t("Высота клавиш", "Баландии тугмаҳо"),
         "height",
-        new String[] {"48", "56", "64"},
-        new String[] {"48 dp", "56 dp", "64 dp"},
+        new String[] {"48", "56", "64", "72", "80"},
+        new String[] {"48 dp", "56 dp", "64 dp", "72 dp", "80 dp"},
         "48",
         false);
     toggle(keys, t("Жирные буквы", "Ҳарфҳои ғафс"), "heavy_letters", false);
@@ -415,8 +420,8 @@ public final class SettingsActivity extends Activity {
         keys,
         t("Размер шрифта клавиш", "Андозаи ҳарфи тугмаҳо"),
         "key_font_scale",
-        new String[] {"85", "100", "115", "130"},
-        new String[] {"85%", "100%", "115%", "130%"},
+        new String[] {"85", "100", "115", "130", "150", "170"},
+        new String[] {"85%", "100%", "115%", "130%", "150%", "170%"},
         "100",
         false);
     Button test = SettingsUi.button(this, t("Попробовать ввод", "Санҷиши воридкунӣ"), true);
@@ -520,21 +525,20 @@ public final class SettingsActivity extends Activity {
     toggle(root, t("Подсвечивать таджикские буквы (ғ ё ӯ қ ҳ ҷ ӣ)", "Ранг кардани ҳарфҳои тоҷикӣ (ғ ё ӯ қ ҳ ҷ ӣ)"), "highlight_tajik_letters", false);
     toggle(root, t("Показывать клавишу запятой", "Нишон додани вергул"), "show_comma_key", true);
     toggle(root, t("Показывать клавишу точки", "Нишон додани нуқта"), "show_period_key", true);
-    toggle(root, t("Кнопка эмодзи вместо переключателя языка", "Тугмаи шаклакҳо ба ҷои забон"), "show_emoji_key", false);
+    toggle(root, t("Показывать кнопку эмодзи вместо переключателя языка", "Тугмаи шаклакҳо ба ҷои забон"), "show_emoji_key", false);
     selector(
         root,
-        t("Режим одной руки", "Реҷаи якдаста"),
-        "one_handed_mode",
-        new String[] {"off", "left", "right"},
+        t("Вариант таджикской раскладки", "Намуди ҷойгиршавии ҳарфҳои тоҷикӣ"),
+        "tg_layout_variant",
+        new String[] {"gboard", "full"},
         new String[] {
-          t("Выключен", "Хомӯш"),
-          t("Слева", "Аз чап"),
-          t("Справа", "Аз рост")
+          t("Gboard (3 ряда, ғ/ё/ӯ на удержании)", "Gboard (3 қатор, ғ/ё/ӯ бо нигоҳ доштан)"),
+          t("Все 35 букв отдельно (ӯ рядом с у, ё между к и е, ғ между н и г)", "Ҳамаи 35 ҳарф ҷудо (ӯ назди у, ё байни к ва е, ғ байни н ва г)")
         },
-        "off",
+        "gboard",
         false);
-    SettingsUi.add(root,SettingsUi.text(this,t("Раскладка таджикского языка выполнена в 3 ряда по стандарту Gboard. Буквы ӯ, ё, ғ, ц, щ, ы, ь доступны долгим нажатием на у, е, г, қ, ҳ, ҷ, ӣ.",
-        "Ҷойгиршавии ҳарфҳои тоҷикӣ дар 3 қатор мисли Gboard аст. Ҳарфҳои ӯ, ё, ғ, ц, щ, ы, ь бо пахши дарози у, е, г, қ, ҳ, ҷ, ӣ дастрасанд."),15,true));
+    SettingsUi.add(root,SettingsUi.text(this,t("Выберите Gboard (компактнее, ӯ/ё/ғ долгим нажатием на у/е/г) или полную раскладку, где все 35 букв вынесены отдельными клавишами.",
+        "Gboard (ихчамтар, ӯ/ё/ғ бо пахши дарози у/е/г) ё ҷойгиршавии пурраро интихоб кунед, ки ҳамаи 35 ҳарф тугмаҳои ҷудогонаанд."),15,true));
     selector(
         root,
         t("Язык клавиатуры", "Забони клавиатура"),
@@ -821,7 +825,7 @@ public final class SettingsActivity extends Activity {
     toggle(paused,t("Жесты Amin при паузе жестов Jieshuo","Ишораҳои Amin ҳангоми таваққуфи ишораҳои Jieshuo"),
         "reader_direct_gestures",false);
     toggle(paused,t("Мгновенный ввод при отпускании пальца с экранхоном (Lift-to-Type)","Воридкунии фаврӣ ҳангоми бардоштани ангушт бо экранхон (Lift-to-Type)"),
-        "lift_to_type",false);
+        "lift_to_type",true);
     selector(
         paused,
         t("Долгое нажатие со скринридером", "Пахши дароз бо экранхон"),
@@ -1063,7 +1067,7 @@ public final class SettingsActivity extends Activity {
     root = page;
     root = card("О приложении", "Дар бораи барнома");
     Ui.add(
-        root, Ui.text(this, "Amin Keyboard 0.16.0", 16));
+        root, Ui.text(this, "Amin Keyboard 0.17.0", 16));
     Ui.add(root, Ui.text(this, t("Разработчик — AMIN JON", "Таҳиягар — AMIN JON"), 16));
     Ui.add(
         root,
