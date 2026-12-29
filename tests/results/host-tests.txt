@@ -1,0 +1,4 @@
+PASS - exact prototype rows, full TJ/RU/EN/FA alphabets, seven separate Tajik letters and ASCII symbols
+PASS: catalog, language mapping, 2/3/5-second pauses, resume, manual mode, no-speech, DC offset, PCM tail and overflow, real Tajik sample
+PASS: eight bilingual sections, restore and deep links, screen-reader/microphone/disabled/hidden suppression, letter-only feedback, ISO3 voices and rate
+PASS: unique model packs, persistent queue format, one shared VAD, installed/partial accounting, complete download 242457252 bytes

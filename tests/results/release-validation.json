@@ -1,0 +1,83 @@
+{
+  "version": "0.15.0",
+  "version_code": 15,
+  "application_id": "com.amin.keyboard",
+  "apk_bytes": 7096076,
+  "apk_sha256": "dc6c9c11d585078f92c6b92f82caff304fb5ffbbe2a681f09c566d77790d7dab",
+  "native": {
+    "arm64-v8a": {
+      "sha256": "662ff42cb433768fde975bafab142f690a885c8672b2dbde8991beb4c34679cf",
+      "size": 1675824,
+      "bits": 64,
+      "elf_machine": 183,
+      "alignment": 16384,
+      "jni_methods": 4,
+      "needed": [
+        "libm.so",
+        "libdl.so",
+        "liblog.so",
+        "libc.so"
+      ]
+    },
+    "armeabi-v7a": {
+      "sha256": "ec1f1982fe7270915a914f3719a2bd935a5ea5622b9cd92829ef74fd85459ba2",
+      "size": 1142520,
+      "bits": 32,
+      "elf_machine": 40,
+      "alignment": 16384,
+      "jni_methods": 4,
+      "needed": [
+        "libm.so",
+        "libdl.so",
+        "liblog.so",
+        "libc.so"
+      ]
+    },
+    "x86": {
+      "sha256": "549afbc92ff1978447433e3133dac1f37a74b6116ea127a46a293ee7b48d4a27",
+      "size": 1872196,
+      "bits": 32,
+      "elf_machine": 3,
+      "alignment": 16384,
+      "jni_methods": 4,
+      "needed": [
+        "libm.so",
+        "libdl.so",
+        "liblog.so",
+        "libc.so"
+      ]
+    },
+    "x86_64": {
+      "sha256": "6185002c46c8ddb527766443b7eef16550cc205b9e2a6cbc10db675306d67e07",
+      "size": 2095936,
+      "bits": 64,
+      "elf_machine": 62,
+      "alignment": 16384,
+      "jni_methods": 4,
+      "needed": [
+        "libm.so",
+        "libdl.so",
+        "liblog.so",
+        "libc.so"
+      ]
+    }
+  },
+  "same_signing_key_as_0_14_0": true,
+  "signer_sha256": "514bd3a48d9fafb408edaaa243c094f73ca73a2f2d74ace9ed459c5fbc5bf8bf",
+  "min_sdk": 26,
+  "target_sdk": 35,
+  "archive_valid": true,
+  "alignment_16kb": true,
+  "unchanged_sound_assets": 8,
+  "models_bundled": false,
+  "permissions": [
+    "android.permission.INTERNET",
+    "android.permission.RECORD_AUDIO",
+    "android.permission.VIBRATE"
+  ],
+  "debuggable": false,
+  "test_doubles_excluded": true,
+  "diagnostics_provider_exported": false,
+  "diagnostics_read_uri_grants": true,
+  "setup_activity_exported": false
+}

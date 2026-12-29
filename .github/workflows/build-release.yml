@@ -1,0 +1,84 @@
+name: Build Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_private_release:
+        description: "Publish GitHub release with signed APK"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Run host layout test
+        run: |
+          mkdir -p /tmp/host-test
+          javac -encoding UTF-8 -d /tmp/host-test java/com/amin/keyboard/KeyLayouts.java java/com/amin/keyboard/VoiceCatalog.java tests/LayoutTest.java
+          java -cp /tmp/host-test com.amin.keyboard.LayoutTest
+
+      - name: Restore signing keystore
+        env:
+          AMIN_KEYSTORE_B64: ${{ secrets.AMIN_KEYSTORE_B64 }}
+        run: |
+          test -n "$AMIN_KEYSTORE_B64"
+          printf '%s' "$AMIN_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/amin-keyboard.jks"
+          chmod 600 "$RUNNER_TEMP/amin-keyboard.jks"
+
+      - name: Build and sign APK
+        env:
+          AMIN_KEYSTORE: ${{ runner.temp }}/amin-keyboard.jks
+          AMIN_KEY_ALIAS: ${{ secrets.AMIN_KEY_ALIAS }}
+          AMIN_KEY_PASSWORD: ${{ secrets.AMIN_KEY_PASSWORD }}
+        run: |
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          export BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          export ANDROID_JAR="$ANDROID_SDK_ROOT/platforms/android-35/android.jar"
+          export R8_JAR="$BUILD_TOOLS/lib/d8.jar"
+          bash build.sh
+          "$BUILD_TOOLS/zipalign" -c -v 4 outputs/Amin-Keyboard-0.16.0-universal.apk | tail -n 15
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs outputs/Amin-Keyboard-0.16.0-universal.apk
+          ls -lh outputs/Amin-Keyboard-0.16.0-universal.apk
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/amin-keyboard.jks"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Amin-Keyboard-0.16.0-universal
+          path: outputs/Amin-Keyboard-0.16.0-universal.apk
+          if-no-files-found: error
+
+      - name: Create or update release
+        if: inputs.publish_private_release != false
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v0.16.0"
+          APK="outputs/Amin-Keyboard-0.16.0-universal.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" --title "Amin Keyboard 0.16.0" --notes "Gboard 18.0.3 3-row Tajik layout + long-press popups, removed 7-per-row mode, step-by-step Back navigation, 19 themes incl. AMOLED pure black & Dynamic Color, Lift-to-Type + async audio/haptics, scrub-delete, undo, clipboard chips & entity extraction, Gemini Live streaming + AEC + realtime composing."
+          fi

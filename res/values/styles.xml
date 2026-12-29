@@ -1,0 +1,7 @@
+<resources>
+ <string name="persian">فارسی</string>
+ <string name="tajik">Тоҷикӣ</string><string name="russian">Русский</string><string name="english">English</string>
+ <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+  <item name="android:fontFamily">sans</item><item name="android:colorAccent">#68E5C4</item><item name="android:windowLightStatusBar">false</item><item name="android:windowBackground">#0C111B</item><item name="android:navigationBarColor">#0C111B</item><item name="android:statusBarColor">#0C111B</item><item name="android:windowActionModeOverlay">true</item>
+ </style>
+</resources>

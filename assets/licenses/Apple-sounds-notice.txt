@@ -1,0 +1,4 @@
+These sounds are Apple's copyright, collected here for reference, preservation and research. Downloading one does not give you a licence to use it.
+
+Dictation feedback added in 0.3.0
+voice_start.wav and voice_stop.wav are PCM conversions of Begin Record.caf and End Record.caf from the user's saved iOS27-Sounds-Originals.zip, folder 03-Системные-звуки/iPhone. No music or other archive contents are included. No Apple license is granted by possession of these files.

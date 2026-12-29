@@ -1,0 +1,14 @@
+outputs/
+*.apk
+*.jks
+*.p12
+*.keystore
+*.cer
+*.pem
+signing.json
+Password.txt
+.gradle/
+build/
+__pycache__/
+*.pyc
+.DS_Store

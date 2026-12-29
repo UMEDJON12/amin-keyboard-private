@@ -1,0 +1,15 @@
+{
+  "version": "0.15.0",
+  "runner": "Robolectric 4.14.1 / JUnit 4.13.2",
+  "android_api": [
+    28,
+    35
+  ],
+  "tests": 98,
+  "passed": 98,
+  "tts": "simulated Android TTS service",
+  "input": "test InputConnection",
+  "queue": "ModelStore queue with verified unpacked files and barriers.",
+  "diagnostics": "ZIP privacy sentinel, content provider path/mode restrictions, Save intent and exact output stream copy, Share chooser with content URI and read grant",
+  "physical_phone_tested": false
+}

@@ -1,0 +1,6 @@
+<input-method xmlns:android="http://schemas.android.com/apk/res/android" android:settingsActivity="com.amin.keyboard.SettingsActivity" android:supportsSwitchingToNextInputMethod="true">
+ <subtype android:label="@string/tajik" android:imeSubtypeLocale="tg_TJ" android:languageTag="tg-TJ" android:imeSubtypeMode="keyboard" android:subtypeId="7101" android:isAsciiCapable="true"/>
+ <subtype android:label="@string/russian" android:imeSubtypeLocale="ru_RU" android:languageTag="ru-RU" android:imeSubtypeMode="keyboard" android:subtypeId="7102" android:isAsciiCapable="true"/>
+ <subtype android:label="@string/english" android:imeSubtypeLocale="en_US" android:languageTag="en-US" android:imeSubtypeMode="keyboard" android:subtypeId="7103" android:isAsciiCapable="true"/>
+ <subtype android:label="@string/persian" android:imeSubtypeLocale="fa_IR" android:languageTag="fa-IR" android:imeSubtypeMode="keyboard" android:subtypeId="7104" android:isAsciiCapable="true"/>
+</input-method>
