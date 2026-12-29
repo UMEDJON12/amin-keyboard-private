@@ -42,7 +42,9 @@ public final class AminIme extends InputMethodService {
   private volatile boolean inlineLiveMode;
   private static final long HOVER_COMMIT_DELAY_MS = 60L;
   private static final long HOVER_DEDUP_MS = 700L;
-  private final Runnable pendingHoverCommit = () -> {
+  private final Runnable pendingHoverCommit = this::runPendingHoverCommit;
+
+  private void runPendingHoverCommit() {
     View v = pendingHoverKey;
     pendingHoverKey = null;
     if (v == null || destroyed || (voiceRunning && !inlineLiveMode)) return;
@@ -52,7 +54,7 @@ public final class AminIme extends InputMethodService {
       lastHoverCommitMs = SystemClock.uptimeMillis();
       releaseKey(v);
     }
-  };
+  }
   private boolean compositionPossible = true;
   private long clickNs = -1, exitNs = -1, hoverGap = -1;
   private View exitedKey;
