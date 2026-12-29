@@ -38,29 +38,10 @@ public final class AminIme extends InputMethodService {
   private View lastHoverCommitKey;
   private long lastHoverCommitMs = -1;
   private boolean inHoverCommit;
-  private View pendingHoverKey;
   private android.icu.text.BreakIterator charIterator;
   private volatile boolean inlineLiveMode;
-  private static final long HOVER_COMMIT_DELAY_MS = 60L;
   private static final long HOVER_DEDUP_MS = 650L;
-  private final Runnable pendingHoverCommit = this::runPendingHoverCommit;
-
-  private void runPendingHoverCommit() {
-    View v = pendingHoverKey;
-    pendingHoverKey = null;
-    if (v == null || destroyed || (voiceRunning && !inlineLiveMode)) return;
-    if (!liftToTypeActive()) return;
-    if (v == deleteTarget() || (isCharacterKey(v) && currentEntry(v))) {
-      lastHoverCommitKey = v;
-      lastHoverCommitMs = SystemClock.uptimeMillis();
-      inHoverCommit = true;
-      try {
-        releaseKey(v);
-      } finally {
-        inHoverCommit = false;
-      }
-    }
-  }
+  private static final String GBOARD_KEY_CLASS = "com.android.inputmethod.keyboard.Key";
   private boolean compositionPossible = true;
   private long clickNs = -1, exitNs = -1, hoverGap = -1;
   private View exitedKey;
@@ -73,10 +54,32 @@ public final class AminIme extends InputMethodService {
   }
 
   private final View.AccessibilityDelegate entryDelegate = new View.AccessibilityDelegate() {
+    @Override public void onInitializeAccessibilityEvent(View host,
+        android.view.accessibility.AccessibilityEvent event) {
+      super.onInitializeAccessibilityEvent(host, event);
+      event.setClassName(GBOARD_KEY_CLASS);
+      if (event.getEventType() == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) {
+        event.setEnabled(true);
+      }
+    }
+
     @Override public void onInitializeAccessibilityNodeInfo(View host,
         android.view.accessibility.AccessibilityNodeInfo info) {
       super.onInitializeAccessibilityNodeInfo(host,info);
+      info.setClassName(GBOARD_KEY_CLASS);
       if (Build.VERSION.SDK_INT >= 29 && entryKeys.contains(host)) info.setTextEntryKey(true);
+    }
+
+    @Override public void sendAccessibilityEvent(View host, int eventType) {
+      // Exact Gboard meb.java pattern: prevent duplicate screen-reader clicks during hover lift-to-type.
+      if (gboardHoverModeActive()) {
+        if (eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
+          host.setClickable(false);
+        } else if (eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_EXIT) {
+          host.setClickable(true);
+        }
+      }
+      super.sendAccessibilityEvent(host, eventType);
     }
 
     @Override public boolean performAccessibilityAction(View host, int action, Bundle args) {
@@ -116,54 +119,59 @@ public final class AminIme extends InputMethodService {
     return false;
   }
 
-  private void cancelPendingHover() {
-    if (pendingHoverKey != null) {
-      ui.removeCallbacks(pendingHoverCommit);
-      pendingHoverKey = null;
-    }
+  boolean gboardHoverModeActive() {
+    return !destroyed
+        && (!voiceRunning || inlineLiveMode)
+        && ModelStore.option(this, "lift_to_type", true)
+        && keySpeech != null
+        && keySpeech.readerActive();
   }
 
-  private void attachHoverBehavior(View key) {
-    key.setOnHoverListener((view, event) -> {
-      int action = event.getActionMasked();
-      if (action == MotionEvent.ACTION_HOVER_ENTER) {
-        exitedKey = null;
-        exitNs = -1;
-        // Finger slid onto another key -> cancel any pending hover commit from the previous key.
-        cancelPendingHover();
-        // A genuine new finger touch allows deliberate double letters (e.g., "лл").
-        if (view != lastHoverCommitKey || SystemClock.uptimeMillis() - lastHoverCommitMs > 180L) {
-          lastHoverCommitKey = null;
-        }
-      } else if (action == MotionEvent.ACTION_HOVER_EXIT) {
-        if (!secretField()) {
-          exitedKey = view;
-          exitNs = SystemClock.elapsedRealtimeNanos();
-        }
-        if (liftToTypeActive() && (view == deleteTarget() || (isCharacterKey(view) && currentEntry(view)))) {
-          cancelPendingHover();
-          pendingHoverKey = view;
-          ui.postDelayed(pendingHoverCommit, HOVER_COMMIT_DELAY_MS);
-        }
-      }
-      return false;
-    });
+  void onHoverKeyEnter(View v) {
+    if (v == null || destroyed) return;
+    exitedKey = null;
+    exitNs = -1;
+    if (v != lastHoverCommitKey || SystemClock.uptimeMillis() - lastHoverCommitMs > 180L) {
+      lastHoverCommitKey = null;
+    }
+    if (v != mic && voiceRunning && !inlineLiveMode) return;
+    v.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_ENTER);
+    exploreKey(v);
+  }
+
+  void onHoverKeyExit(View v) {
+    if (v == null) return;
+    if (!secretField()) {
+      exitedKey = v;
+      exitNs = SystemClock.elapsedRealtimeNanos();
+    }
+    v.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_EXIT);
+  }
+
+  void commitHoverKey(View v) {
+    if (v == null || destroyed) return;
+    if (voiceRunning && v != mic) return;
+    if (!v.isEnabled() || v.getVisibility() != View.VISIBLE) return;
+    // Mirror Gboard BasicMotionEventHandler.java:551-555: suppress duplicate a11y click after lift.
+    v.setClickable(false);
+    v.setLongClickable(false);
+    lastHoverCommitKey = v;
+    lastHoverCommitMs = SystemClock.uptimeMillis();
+    inHoverCommit = true;
+    try {
+      releaseKey(v);
+    } finally {
+      inHoverCommit = false;
+      v.setClickable(true);
+      v.setLongClickable(true);
+    }
   }
 
   private <T extends View> T entry(T key) {
     entryKeys.add(key);
     directKeys.add(key);
     key.setAccessibilityDelegate(entryDelegate);
-    attachHoverBehavior(key);
     return key;
-  }
-
-  private boolean liftToTypeActive() {
-    return !destroyed
-        && (!voiceRunning || inlineLiveMode)
-        && ModelStore.option(this, "lift_to_type", true)
-        && keySpeech != null
-        && keySpeech.readerActive();
   }
 
   long longPressDelayMs() {
@@ -430,7 +438,6 @@ public final class AminIme extends InputMethodService {
   }
 
   private void cancelTouch() {
-    cancelPendingHover();
     resetSpace();
     resetTiming();
     if (scroller != null) scroller.cancelGesture();
@@ -997,7 +1004,6 @@ public final class AminIme extends InputMethodService {
   // A standalone accessibility long-click has no matching finger-up event.
   // Never start an open-ended repeat from it.
   private void enableDeleteHold(ImageButton b) {
-    attachHoverBehavior(b);
     b.setMinimumWidth(0);
     b.setOnLongClickListener(v -> {
       if (v!=deleteTarget()) return false;
@@ -1007,12 +1013,28 @@ public final class AminIme extends InputMethodService {
       return true;
     });
     b.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+      @Override public void onInitializeAccessibilityEvent(View view,
+          android.view.accessibility.AccessibilityEvent event) {
+        super.onInitializeAccessibilityEvent(view, event);
+        event.setClassName(GBOARD_KEY_CLASS);
+      }
       @Override public void onInitializeAccessibilityNodeInfo(View view,
           android.view.accessibility.AccessibilityNodeInfo node) {
         super.onInitializeAccessibilityNodeInfo(view,node);
+        node.setClassName(GBOARD_KEY_CLASS);
         if (!secretField()) node.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
             android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK,
             t("Удалить до курсора с подтверждением","То курсор бо тасдиқ нест кардан")));
+      }
+      @Override public void sendAccessibilityEvent(View host, int eventType) {
+        if (gboardHoverModeActive()) {
+          if (eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
+            host.setClickable(false);
+          } else if (eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_EXIT) {
+            host.setClickable(true);
+          }
+        }
+        super.sendAccessibilityEvent(host, eventType);
       }
       @Override public boolean performAccessibilityAction(View view,int action,Bundle args) {
         if (action==android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) {

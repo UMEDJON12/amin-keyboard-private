@@ -14,8 +14,8 @@ final class TouchBoard extends ScrollView {
   private boolean swallowing;
   private final ArrayList<View> buttons = new ArrayList<>();
   private final Rect rect = new Rect();
-  private View current, initial;
-  private boolean owned, cancelled, scrolling;
+  private View current, initial, hoveredKey;
+  private boolean owned, cancelled, scrolling, hoverActive;
   private int pointer;
   private float lastY;
   private boolean onSpace, dragging, exploring;
@@ -256,13 +256,85 @@ final class TouchBoard extends ScrollView {
     buttons.clear();
   }
 
+  private void updateHovered(View next) {
+    if (next == hoveredKey) return;
+    if (hoveredKey != null) {
+      hoveredKey.setPressed(false);
+      ime.onHoverKeyExit(hoveredKey);
+    }
+    hoveredKey = next;
+    if (hoveredKey != null) {
+      hoveredKey.setPressed(true);
+      ime.showKeyPreview(hoveredKey);
+      ime.onHoverKeyEnter(hoveredKey);
+    } else {
+      ime.hideKeyPreview();
+      ime.stopExploring();
+    }
+  }
+
+  private void clearHover() {
+    if (hoveredKey != null) {
+      hoveredKey.setPressed(false);
+      ime.onHoverKeyExit(hoveredKey);
+      hoveredKey = null;
+    }
+    hoverActive = false;
+    ime.hideKeyPreview();
+  }
+
   void cancelGesture() {
     stopDelete();
+    clearHover();
     panelInput.cancel();
     edge.reset();
     if (owned && !cancelled) ime.stopExploring();
     cancelled = true;
     clear();
+  }
+
+  @Override
+  public boolean dispatchPopulateAccessibilityEvent(android.view.accessibility.AccessibilityEvent event) {
+    // Matches Gboard SoftKeyboardView.dispatchPopulateAccessibilityEvent -> silences child floods.
+    return true;
+  }
+
+  @Override
+  public boolean dispatchHoverEvent(MotionEvent event) {
+    // Strict double-tap mode (lift_to_type OFF) or no touch exploration -> normal Android dispatch.
+    if (!ime.gboardHoverModeActive()) {
+      clearHover();
+      return super.dispatchHoverEvent(event);
+    }
+    if (event.getDeviceId() == 0) return true;
+    int action = event.getActionMasked();
+    if (action == MotionEvent.ACTION_HOVER_ENTER) {
+      hoverActive = true;
+      collect(this);
+      updateHovered(at(event.getX(), event.getY()));
+      return true;
+    }
+    if (action == MotionEvent.ACTION_HOVER_MOVE) {
+      if (!hoverActive) {
+        hoverActive = true;
+        collect(this);
+      }
+      // Sliding across keys or gaps NEVER commits — only updates hovered key and announces it.
+      updateHovered(at(event.getX(), event.getY()));
+      return true;
+    }
+    if (action == MotionEvent.ACTION_HOVER_EXIT) {
+      float x = event.getX(), y = event.getY();
+      boolean insideBoard = x >= 0f && x < getWidth() && y >= 0f && y < getHeight();
+      View hit = insideBoard ? at(x, y) : null;
+      View target = insideBoard ? (hit != null ? hit : hoveredKey) : null;
+      clearHover();
+      buttons.clear();
+      if (target != null) ime.commitHoverKey(target);
+      else ime.stopExploring();
+      return true;
+    }
+    return true;
   }
 
   @Override

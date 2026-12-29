@@ -1067,7 +1067,7 @@ public final class SettingsActivity extends Activity {
     root = page;
     root = card("О приложении", "Дар бораи барнома");
     Ui.add(
-        root, Ui.text(this, "Amin Keyboard 0.19.0", 16));
+        root, Ui.text(this, "Amin Keyboard 0.20.0", 16));
     Ui.add(root, Ui.text(this, t("Разработчик — AMIN JON", "Таҳиягар — AMIN JON"), 16));
     Ui.add(
         root,
