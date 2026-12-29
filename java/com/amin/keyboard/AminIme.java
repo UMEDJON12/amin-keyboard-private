@@ -37,11 +37,12 @@ public final class AminIme extends InputMethodService {
   private volatile String lastVoiceDiag = "";
   private View lastHoverCommitKey;
   private long lastHoverCommitMs = -1;
+  private boolean inHoverCommit;
   private View pendingHoverKey;
   private android.icu.text.BreakIterator charIterator;
   private volatile boolean inlineLiveMode;
   private static final long HOVER_COMMIT_DELAY_MS = 60L;
-  private static final long HOVER_DEDUP_MS = 700L;
+  private static final long HOVER_DEDUP_MS = 650L;
   private final Runnable pendingHoverCommit = this::runPendingHoverCommit;
 
   private void runPendingHoverCommit() {
@@ -52,7 +53,12 @@ public final class AminIme extends InputMethodService {
     if (v == deleteTarget() || (isCharacterKey(v) && currentEntry(v))) {
       lastHoverCommitKey = v;
       lastHoverCommitMs = SystemClock.uptimeMillis();
-      releaseKey(v);
+      inHoverCommit = true;
+      try {
+        releaseKey(v);
+      } finally {
+        inHoverCommit = false;
+      }
     }
   }
   private boolean compositionPossible = true;
@@ -125,6 +131,10 @@ public final class AminIme extends InputMethodService {
         exitNs = -1;
         // Finger slid onto another key -> cancel any pending hover commit from the previous key.
         cancelPendingHover();
+        // A genuine new finger touch allows deliberate double letters (e.g., "лл").
+        if (view != lastHoverCommitKey || SystemClock.uptimeMillis() - lastHoverCommitMs > 180L) {
+          lastHoverCommitKey = null;
+        }
       } else if (action == MotionEvent.ACTION_HOVER_EXIT) {
         if (!secretField()) {
           exitedKey = view;
@@ -284,6 +294,11 @@ public final class AminIme extends InputMethodService {
 
   private void runKey(View v, Runnable action) {
     if (voiceRunning || destroyed) return;
+    // Block duplicate synthetic click / ACTION_CLICK that Jieshuo sends right after our hover-exit commit.
+    if (!inHoverCommit && v == lastHoverCommitKey && SystemClock.uptimeMillis() - lastHoverCommitMs < HOVER_DEDUP_MS) {
+      lastHoverCommitKey = null;
+      return;
+    }
     if (!entryKeys.contains(v)) {
       press(v);
       action.run();
@@ -624,9 +639,19 @@ public final class AminIme extends InputMethodService {
           ? KeyLayouts.letters(lang(), ModelStore.saved(this, "tg_layout_variant", "gboard"))
           : KeyLayouts.symbols(page == 3);
       if (fa && page == 1) {
-        rows[0]="۱۲۳۴۵۶۷۸۹۰";
-        rows[2]=".،؟!؛'\"/:;=";
-        rows[3]="ءؤأإةيكىۀ";
+        rows = new String[] {"۱۲۳۴۵۶۷۸۹۰", "@#€_&-+()/", "*\"'؛:!?،"};
+      }
+      if (page == 1 || page == 3) {
+        LinearLayout er = row();
+        grid.addView(er);
+        for (String em : KeyLayouts.QUICK_EMOJIS) {
+          final String e = em;
+          Button eb = entry(key(er, e, SpokenKeys.symbol(e, Ui.tj(this) ? "tg" : "ru"), 1, () -> insert(e)));
+          eb.setMinWidth(0);
+          eb.setMinimumWidth(0);
+          eb.setPadding(0, 0, 0, 0);
+          fit(eb, 22);
+        }
       }
       boolean secDigits = ModelStore.option(this, "secondary_digits", true);
       boolean secSymbols = ModelStore.option(this, "secondary_symbols", false);
@@ -637,15 +662,26 @@ public final class AminIme extends InputMethodService {
         String chars = rows[ri];
         LinearLayout r = row();
         grid.addView(r);
-        boolean last = page == 0 && ri == rows.length - 1;
+        boolean last = ri == rows.length - 1;
+        boolean symLast = (page == 1 || page == 3) && last;
         // Keep horizontal margins compact so dense rows (12-15 keys) never clip or squish!
         int gapH = chars.length() >= 13 ? Math.min(gap, 1)
             : chars.length() >= 11 ? Math.min(gap, 2)
             : Math.min(gap, 3);
         float edgePad = 0f;
         if (!last && page == 0 && chars.length() <= 9 && max >= 10) edgePad = 0.25f;
-        if (last) { if (fa) halfSpace(r,1.4f); else addShift(r, 1.4f); }
-        else if (edgePad > 0f) spacer(r, edgePad);
+        if (symLast) {
+          Button symToggle = changePageKey(
+              r,
+              page == 1 ? "=\\<" : "?123",
+              page == 1 ? t("Дополнительные символы", "Аломатҳои иловагӣ") : t("Основные символы", "Аломатҳои асосӣ"),
+              1.4f,
+              page == 1 ? 3 : 1);
+          fit(symToggle, 15);
+        } else if (last && page == 0) {
+          if (fa) halfSpace(r, 1.4f);
+          else addShift(r, 1.4f);
+        } else if (edgePad > 0f) spacer(r, edgePad);
         for (int i = 0; i < chars.length(); i++) {
           final String ch = chars.substring(i, i + 1);
           final int rowIdx = ri, colIdx = i;
@@ -653,7 +689,7 @@ public final class AminIme extends InputMethodService {
               key(
                   r,
                   page == 0 ? caseOf(ch) : ch,
-                  page == 0 ? caseOf(ch) : ch,
+                  page == 0 ? caseOf(ch) : SpokenKeys.symbol(ch, Ui.tj(this) ? "tg" : "ru"),
                   1,
                   () -> {
                     if (insert(page == 0 ? caseOf(ch) : ch) && page == 0 && shift && !caps) {
@@ -688,7 +724,7 @@ public final class AminIme extends InputMethodService {
             }
           }
         }
-        if (last) addDelete(r,1.4f);
+        if (last) addDelete(r, 1.4f);
         else if (edgePad > 0f) spacer(r, edgePad);
       }
     }
@@ -702,15 +738,22 @@ public final class AminIme extends InputMethodService {
       symbolKey(bottom,"0",2.4f,32);
       symbolKey(bottom,"=",1.4f,25);
       symbolKey(bottom,".",1,26);
+    } else if (page == 1 || page == 3) {
+      Button back = changePageKey(bottom, lettersLabel(), t("Вернуться к буквам", "Бозгашт ба ҳарфҳо"), 1.55f, 0);
+      back.setBackground(Ui.states(this, palette.panel, true));
+      symbolKey(bottom, page == 3 ? "<" : ",", 1, 24);
+      Button numPad = changePageKey(bottom, "1234", t("Крупные цифры", "Рақамҳои калон"), 1.25f, PAD);
+      fit(numPad, 14);
+      addSpace(bottom, t("Пробел", "Фосила"), 4.05f);
+      symbolKey(bottom, page == 3 ? ">" : ".", 1, 24);
     } else {
       boolean showComma = ModelStore.option(this, "show_comma_key", true);
       boolean showPeriod = ModelStore.option(this, "show_period_key", true);
       boolean showEmojiKey = ModelStore.option(this, "show_emoji_key", false);
-      Button mode = changePageKey(bottom, page == 1 ? "#+=" : "?123",
-          page == 1 ? t("Дополнительные символы","Аломатҳои иловагӣ")
-                    : t("Цифры и символы","Рақамҳо ва аломатҳо"), 1.55f, page == 1 ? 3 : PAD);
+      Button mode = changePageKey(bottom, "?123",
+          t("Цифры и символы","Рақамҳо ва аломатҳо"), 1.55f, 1);
       mode.setBackground(Ui.states(this, palette.panel, true));
-      if (showComma) symbolKey(bottom, fa && page==0 ? "،" : ",", 1, 26);
+      if (showComma) symbolKey(bottom, fa ? "،" : ",", 1, 26);
       if (showEmojiKey) {
         changePageKey(bottom, "😊", t("Эмодзи","Шаклакҳо"), 1, 2);
       } else {
@@ -1665,6 +1708,7 @@ public final class AminIme extends InputMethodService {
       sounds.play("close");
     }
     if (keySpeech != null) keySpeech.setActive(false);
+    page = 0;
     cancelVoice();
     cancelTouch();
     super.onWindowHidden();
@@ -1673,6 +1717,7 @@ public final class AminIme extends InputMethodService {
   @Override
   public void onFinishInput() {
     cancelTouch();
+    page = 0;
     generation++;
     if (keySpeech != null) keySpeech.stop();
     cancelVoice();

@@ -37,10 +37,13 @@ final class KeyLayouts {
   }
 
   static String[] symbols(boolean more) {
+    // Exact Gboard symbol layouts matching user's screenshots (02:05 and 02:13), with $ replacing duplicate €.
     return more
-        ? new String[] {"[]{}<>^*+=", "_\\|~`€£¥¢₽$", "§©®™✓•°∞÷×", "½¼¾←→↑↓"}
-        : new String[] {"1234567890", "@#₽%&*()-+", ".,?!'\"/:;=", "_[]{}\\<>|"};
+        ? new String[] {"~`|•√π÷×§Δ", "£¢$¥^°={}\\", "%©®™✓[]"}
+        : new String[] {"1234567890", "@#€_&-+()/", "*\"':;!?"};
   }
+
+  static final String[] QUICK_EMOJIS = {"😀", "😂", "😍", "😢", "😭", "😡", "👍", "🙏", "❤️"};
 
   /**
    * Secondary characters shown on long-press / flick-down.

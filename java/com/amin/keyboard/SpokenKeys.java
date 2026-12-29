@@ -85,6 +85,74 @@ final class SpokenKeys {
         return local(lang, "Равно", "Баробар", "Equals");
       case "*":
         return local(lang, "Звёздочка", "Ситорача", "Asterisk");
+      case "&":
+        return local(lang, "Амперсанд", "Амперсанд", "Ampersand");
+      case "_":
+        return local(lang, "Подчёркивание", "Зерхат", "Underscore");
+      case "(":
+        return local(lang, "Открывающая скобка", "Қавси кушода", "Left parenthesis");
+      case ")":
+        return local(lang, "Закрывающая скобка", "Қавси пӯшида", "Right parenthesis");
+      case "[":
+        return local(lang, "Открывающая квадратная скобка", "Қавси мураббаъи кушода", "Left bracket");
+      case "]":
+        return local(lang, "Закрывающая квадратная скобка", "Қавси мураббаъи пӯшида", "Right bracket");
+      case "{":
+        return local(lang, "Открывающая фигурная скобка", "Қавси фигуравии кушода", "Left brace");
+      case "}":
+        return local(lang, "Закрывающая фигурная скобка", "Қавси фигуравии пӯшида", "Right brace");
+      case "<":
+        return local(lang, "Меньше", "Хурдтар", "Less than");
+      case ">":
+        return local(lang, "Больше", "Калонтар", "Greater than");
+      case "\\":
+        return local(lang, "Обратная косая черта", "Хати моили чап", "Backslash");
+      case "|":
+        return local(lang, "Вертикальная черта", "Хати амудӣ", "Vertical bar");
+      case "~":
+        return local(lang, "Тильда", "Тильда", "Tilde");
+      case "`":
+        return local(lang, "Апостроф", "Апостроф", "Grave accent");
+      case "'":
+        return local(lang, "Одинарная кавычка", "Нохунаки якка", "Apostrophe");
+      case "\"":
+        return local(lang, "Кавычки", "Нохунак", "Quote");
+      case "^":
+        return local(lang, "Карет", "Карет", "Caret");
+      case "°":
+        return local(lang, "Градус", "Дараҷа", "Degree");
+      case "•":
+        return local(lang, "Маркер", "Нуқтаи ғафс", "Bullet");
+      case "√":
+        return local(lang, "Квадратный корень", "Решаи квадратӣ", "Square root");
+      case "π":
+        return local(lang, "Пи", "Пи", "Pi");
+      case "÷":
+        return local(lang, "Деление", "Тақсим", "Division");
+      case "×":
+        return local(lang, "Умножение", "Зарб", "Multiplication");
+      case "§":
+        return local(lang, "Параграф", "Параграф", "Section sign");
+      case "Δ":
+        return local(lang, "Дельта", "Дельта", "Delta");
+      case "€":
+        return local(lang, "Евро", "Евро", "Euro");
+      case "£":
+        return local(lang, "Фунт", "Фунт", "Pound");
+      case "¢":
+        return local(lang, "Цент", "Сент", "Cent");
+      case "¥":
+        return local(lang, "Иена", "Иена", "Yen");
+      case "₽":
+        return local(lang, "Рубль", "Рубл", "Ruble");
+      case "©":
+        return local(lang, "Авторское право", "Ҳуқуқи муаллиф", "Copyright");
+      case "®":
+        return local(lang, "Зарегистрировано", "Бақайдгирифташуда", "Registered");
+      case "™":
+        return local(lang, "Торговая марка", "Нишони тиҷоратӣ", "Trademark");
+      case "✓":
+        return local(lang, "Галочка", "Аломати тасдиқ", "Check mark");
       case "😀":
         return local(lang, "Улыбка", "Табассум", "Grinning face");
       case "😊":

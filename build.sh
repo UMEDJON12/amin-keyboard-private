@@ -45,5 +45,5 @@ if [ -z "${AMIN_KEYSTORE:-}" ]; then
  exit 0
 fi
 KEY_ALIAS="${AMIN_KEY_ALIAS:-amin}"
-"$BUILD_TOOLS/apksigner" sign --ks "$AMIN_KEYSTORE" --ks-key-alias "$KEY_ALIAS" --ks-pass env:AMIN_KEY_PASSWORD --key-pass env:AMIN_KEY_PASSWORD --out outputs/Amin-Keyboard-0.18.0-universal.apk outputs/aligned.apk
-"$BUILD_TOOLS/apksigner" verify --verbose --print-certs outputs/Amin-Keyboard-0.18.0-universal.apk > outputs/signature.txt
+"$BUILD_TOOLS/apksigner" sign --ks "$AMIN_KEYSTORE" --ks-key-alias "$KEY_ALIAS" --ks-pass env:AMIN_KEY_PASSWORD --key-pass env:AMIN_KEY_PASSWORD --out outputs/Amin-Keyboard-0.19.0-universal.apk outputs/aligned.apk
+"$BUILD_TOOLS/apksigner" verify --verbose --print-certs outputs/Amin-Keyboard-0.19.0-universal.apk > outputs/signature.txt

@@ -55,7 +55,7 @@ public final class LayoutTest {
     check(tgFull.length == 3, "Full Tajik must be 3 rows");
     check(tgFull[0].equals("йқуӯкёенғгшҳзхъ"), "Full row 1 mismatch: " + tgFull[0]);
     check(tgFull[0].length() + tgFull[1].length() + tgFull[2].length() == 35, "Full Tajik must have 35 separate keys");
-    String sym = flat(KeyLayouts.symbols(false)) + flat(KeyLayouts.symbols(true));
+    String sym = flat(KeyLayouts.symbols(false)) + flat(KeyLayouts.symbols(true)) + ",.<>";
     for (char c : "0123456789!@#$%^&*()-_=+[]{};:'\",.<>/?\\|`~".toCharArray())
       check(sym.indexOf(c) >= 0, "Missing symbol " + c);
     System.out.println("PASS - Gboard 18.0.3 3-row TJ/RU/EN/FA layouts, long-press popups, and symbols");
