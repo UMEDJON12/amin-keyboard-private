@@ -20,7 +20,7 @@ final class Sounds {
 
   Sounds(Context c) {
     this.c = c.getApplicationContext();
-    workerThread = new HandlerThread("AminFeedback", Process.THREAD_PRIORITY_AUDIO);
+    workerThread = new HandlerThread("AminFeedback", android.os.Process.THREAD_PRIORITY_AUDIO);
     workerThread.start();
     worker = new Handler(workerThread.getLooper());
     pool =
