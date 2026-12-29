@@ -503,6 +503,7 @@ public final class SettingsActivity extends Activity {
         "Тугмаи воридкуниро дар поён аз тарафи рост нигоҳ доред. Шаклакҳо бе фиристодани паём кушода мешаванд. Барои нуқта ва фосила ду бор зуд фосиларо пахш кунед."),15,true));
     root = page;
     root = card("Буфер обмена", "Буфери мубодила");
+    toggle(root, t("История буфера обмена (как в Gboard)", "Таърихи буфери мубодила (мисли Gboard)"), "clipboard_history_enabled", true);
     toggle(root, t("Показывать чип последнего скопированного текста", "Нишон додани охирин матни нусхашуда"), "auto_paste_chip", true);
     toggle(root, t("Извлекать коды, телефоны, ссылки и почту", "Ҷудо кардани рамзҳо, телефонҳо, пайвандҳо ва почта"), "entity_extraction", true);
     selector(
@@ -1067,7 +1068,7 @@ public final class SettingsActivity extends Activity {
     root = page;
     root = card("О приложении", "Дар бораи барнома");
     Ui.add(
-        root, Ui.text(this, "Amin Keyboard 0.20.0", 16));
+        root, Ui.text(this, "Amin Keyboard 0.21.0", 16));
     Ui.add(root, Ui.text(this, t("Разработчик — AMIN JON", "Таҳиягар — AMIN JON"), 16));
     Ui.add(
         root,

@@ -37,10 +37,20 @@ public final class AminIme extends InputMethodService {
   private volatile String lastVoiceDiag = "";
   private View lastHoverCommitKey;
   private long lastHoverCommitMs = -1;
+  private long lastMicToggleMs = -1;
+  private String lastMicLabel = "";
+  private boolean lastMicRunning;
+  private boolean lastMicEnabled = true;
   private boolean inHoverCommit;
+  private boolean clipEditMode;
+  private final Set<String> clipSelectedIds = new LinkedHashSet<String>();
+  private ClipboardManager clipboardManager;
+  private final ClipboardManager.OnPrimaryClipChangedListener clipListener =
+      () -> ClipboardHelper.recordCurrentClip(AminIme.this);
   private android.icu.text.BreakIterator charIterator;
   private volatile boolean inlineLiveMode;
   private static final long HOVER_DEDUP_MS = 650L;
+  private static final long MIC_DEBOUNCE_MS = 650L;
   private static final String GBOARD_KEY_CLASS = "com.android.inputmethod.keyboard.Key";
   private boolean compositionPossible = true;
   private long clickNs = -1, exitNs = -1, hoverGap = -1;
@@ -71,13 +81,11 @@ public final class AminIme extends InputMethodService {
     }
 
     @Override public void sendAccessibilityEvent(View host, int eventType) {
-      // Exact Gboard meb.java pattern: prevent duplicate screen-reader clicks during hover lift-to-type.
-      if (gboardHoverModeActive()) {
-        if (eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
-          host.setClickable(false);
-        } else if (eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_EXIT) {
-          host.setClickable(true);
-        }
+      // Only lock clickable=false on HOVER_ENTER (128).
+      // Do NOT re-enable clickable=true on HOVER_EXIT (256) mid-slide — that triggers Jieshuo clicks on crossed keys!
+      if (gboardHoverModeActive()
+          && eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
+        host.setClickable(false);
       }
       super.sendAccessibilityEvent(host, eventType);
     }
@@ -136,7 +144,8 @@ public final class AminIme extends InputMethodService {
     }
     if (v != mic && voiceRunning && !inlineLiveMode) return;
     v.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_ENTER);
-    exploreKey(v);
+    // Avoid double-speaking/stuttering on mic button when screen reader hover announces it already.
+    if (v != mic) exploreKey(v);
   }
 
   void onHoverKeyExit(View v) {
@@ -145,14 +154,26 @@ public final class AminIme extends InputMethodService {
       exitedKey = v;
       exitNs = SystemClock.elapsedRealtimeNanos();
     }
-    v.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_EXIT);
+  }
+
+  private void toggleVoiceDebounced() {
+    long now = SystemClock.uptimeMillis();
+    if (lastMicToggleMs >= 0 && now - lastMicToggleMs < MIC_DEBOUNCE_MS) return;
+    lastMicToggleMs = now;
+    if (voiceRunning) requestVoiceStop();
+    else startVoice();
   }
 
   void commitHoverKey(View v) {
     if (v == null || destroyed) return;
-    if (voiceRunning && v != mic) return;
+    if (v == mic) {
+      // Never toggle clickable/longClickable on mic so Accessibility focus stays reliably on mic!
+      press(v);
+      toggleVoiceDebounced();
+      return;
+    }
+    if (voiceRunning) return;
     if (!v.isEnabled() || v.getVisibility() != View.VISIBLE) return;
-    // Mirror Gboard BasicMotionEventHandler.java:551-555: suppress duplicate a11y click after lift.
     v.setClickable(false);
     v.setLongClickable(false);
     lastHoverCommitKey = v;
@@ -162,8 +183,13 @@ public final class AminIme extends InputMethodService {
       releaseKey(v);
     } finally {
       inHoverCommit = false;
-      v.setClickable(true);
-      v.setLongClickable(true);
+      final View restore = v;
+      ui.postDelayed(() -> {
+        if (!destroyed && !gboardHoverModeActive()) {
+          restore.setClickable(true);
+          restore.setLongClickable(true);
+        }
+      }, 180L);
     }
   }
 
@@ -481,6 +507,14 @@ public final class AminIme extends InputMethodService {
     super.onCreate();
     sounds = new Sounds(this);
     keySpeech = new SelfSpeech(this);
+    try {
+      clipboardManager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+      if (clipboardManager != null) {
+        clipboardManager.addPrimaryClipChangedListener(clipListener);
+        ClipboardHelper.recordCurrentClip(this);
+      }
+    } catch (RuntimeException ignored) {
+    }
   }
 
   @Override
@@ -604,11 +638,11 @@ public final class AminIme extends InputMethodService {
     }
     if (page != PAD && page != 0) addDelete(bar,1);
     mic = icon(bar, "mic", "", 1, () -> {});
+    lastMicLabel = "";
     mic.setOnClickListener(
         v -> {
           press(v);
-          if (voiceRunning) requestVoiceStop();
-          else startVoice();
+          toggleVoiceDebounced();
         });
     updateVoiceControl();
     extra = Ui.column(this);
@@ -1027,12 +1061,9 @@ public final class AminIme extends InputMethodService {
             t("Удалить до курсора с подтверждением","То курсор бо тасдиқ нест кардан")));
       }
       @Override public void sendAccessibilityEvent(View host, int eventType) {
-        if (gboardHoverModeActive()) {
-          if (eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
-            host.setClickable(false);
-          } else if (eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_EXIT) {
-            host.setClickable(true);
-          }
+        if (gboardHoverModeActive()
+            && eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
+          host.setClickable(false);
         }
         super.sendAccessibilityEvent(host, eventType);
       }
@@ -1156,63 +1187,123 @@ public final class AminIme extends InputMethodService {
   }
 
   private void showEditPanel() {
-    if (extra.getVisibility() == View.VISIBLE && grid.getVisibility() == View.GONE) {
+    if (extra.getVisibility() == View.VISIBLE && grid.getVisibility() == View.GONE && !clipEditMode) {
       build();
       return;
     }
+    clipEditMode = false;
+    clipSelectedIds.clear();
+    ClipboardHelper.recordCurrentClip(this);
+    renderClipboardPanel();
+  }
+
+  private void renderClipboardPanel() {
+    Palette p = Palette.of(this);
     grid.setVisibility(View.GONE);
-    extra.setMinimumHeight(bodyRows()*rowPixels());
-    extra.setGravity(Gravity.CENTER_VERTICAL);
+    bottom.setVisibility(View.GONE);
+    root.getChildAt(0).setVisibility(View.GONE);
+    extra.setMinimumHeight(bodyRows() * rowPixels() + Ui.dp(this, height()));
+    extra.setGravity(Gravity.TOP);
     extra.removeAllViews();
     extra.setVisibility(View.VISIBLE);
-    LinearLayout r = row();
-    extra.addView(r);
-    key(
-        r,
-        t("Вставить", "Гузоштан"),
-        t("Вставить из буфера обмена", "Гузоштан аз буфери мубодила"),
-        1,
-        () -> paste());
-    key(
-        r,
-        t("Копировать", "Нусха"),
-        t("Копировать выделенный текст", "Нусхабардории матни интихобшуда"),
-        1,
-        () -> contextAction(android.R.id.copy));
-    key(
-        r,
-        t("Вырезать", "Буридан"),
-        t("Вырезать выделенный текст", "Буридани матни интихобшуда"),
-        1,
-        () -> contextAction(android.R.id.cut));
-    r = row();
-    extra.addView(r);
-    key(
-        r,
-        t("Выделить всё", "Интихоби ҳама"),
-        t("Выделить весь текст", "Интихоби тамоми матн"),
-        1.4f,
-        () -> contextAction(android.R.id.selectAll));
-    key(
-        r,
-        t("Отмена", "Бекор"),
-        t("Отменить последнее изменение", "Бекор кардани охирин тағйир"),
-        1.2f,
-        () -> performUndo());
-    key(
-        r,
-        "←",
-        t("Курсор влево", "Курсор ба чап"),
-        0.9f,
-        () -> moveCursor(KeyEvent.KEYCODE_DPAD_LEFT));
-    key(
-        r,
-        "→",
-        t("Курсор вправо", "Курсор ба рост"),
-        0.9f,
-        () -> moveCursor(KeyEvent.KEYCODE_DPAD_RIGHT));
+
+    // Header bar (Gboard-style): Back | Title / "Выбрано: N" | On/Off switch | Edit pencil
+    LinearLayout header = row();
+    header.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 4));
+    Button backBtn = key(header, "←", t("Закрыть буфер обмена", "Пӯшидани буфери мубодила"), 1.0f, () -> {
+      if (clipEditMode) {
+        clipEditMode = false;
+        clipSelectedIds.clear();
+        renderClipboardPanel();
+      } else {
+        build();
+      }
+    });
+    backBtn.setBackground(Ui.states(this, p.panel, true));
+    fit(backBtn, 20);
+
+    String titleText = clipEditMode
+        ? (t("Выбрано: ", "Интихобшуда: ") + clipSelectedIds.size())
+        : t("Буфер обмена", "Буфери мубодила");
+    TextView title = Ui.text(this, titleText, 16);
+    title.setTypeface(null, android.graphics.Typeface.BOLD);
+    title.setTextColor(p.text);
+    header.addView(title, new LinearLayout.LayoutParams(0, -2, 3.6f));
+
+    if (clipEditMode) {
+      boolean hasSel = !clipSelectedIds.isEmpty();
+      Button pinBtn = key(header, "📌", t("Закрепить или открепить", "Мустаҳкам кардан ё кушодан"), 1.0f, () -> {
+        if (clipSelectedIds.isEmpty()) return;
+        List<ClipboardHelper.ClipItem> all = ClipboardHelper.loadItems(this, ModelStore.number(this, "clipboard_retention_min", 60));
+        boolean anyUnpinned = false;
+        for (ClipboardHelper.ClipItem it : all) {
+          if (clipSelectedIds.contains(it.id) && !it.pinned) { anyUnpinned = true; break; }
+        }
+        ClipboardHelper.setPinned(this, clipSelectedIds, anyUnpinned);
+        clipSelectedIds.clear();
+        clipEditMode = false;
+        announce(anyUnpinned ? t("Закреплено", "Мустаҳкам шуд") : t("Откреплено", "Кушода шуд"));
+        renderClipboardPanel();
+      });
+      pinBtn.setEnabled(hasSel);
+      Button delBtn = key(header, "🗑", t("Удалить выбранные", "Нест кардани интихобшуда"), 1.0f, () -> {
+        if (clipSelectedIds.isEmpty()) return;
+        ClipboardHelper.deleteItems(this, clipSelectedIds);
+        clipSelectedIds.clear();
+        clipEditMode = false;
+        announce(t("Удалено", "Нест шуд"));
+        renderClipboardPanel();
+      });
+      delBtn.setEnabled(hasSel);
+    } else {
+      boolean histOn = ClipboardHelper.isHistoryEnabled(this);
+      Switch sw = new Switch(this);
+      sw.setChecked(histOn);
+      sw.setContentDescription(t("История буфера обмена", "Таърихи буфери мубодила"));
+      sw.setOnCheckedChangeListener((btn, checked) -> {
+        ClipboardHelper.setHistoryEnabled(this, checked);
+        renderClipboardPanel();
+      });
+      header.addView(sw, new LinearLayout.LayoutParams(-2, Ui.dp(this, 44)));
+      Button editBtn = key(header, "✎", t("Редактировать буфер обмена", "Таҳрири буфери мубодила"), 1.0f, () -> {
+        clipEditMode = true;
+        clipSelectedIds.clear();
+        renderClipboardPanel();
+      });
+      editBtn.setBackground(Ui.states(this, p.panel, true));
+      fit(editBtn, 19);
+    }
+    extra.addView(header);
+
+    // Scrollable 2-column grid of Pinned + Recent items
+    ScrollView listScroll = new ScrollView(this);
+    LinearLayout listBody = Ui.column(this);
+    listScroll.addView(listBody, new ScrollView.LayoutParams(-1, -2));
+    int maxAge = ModelStore.number(this, "clipboard_retention_min", 60);
+    boolean histOn = ClipboardHelper.isHistoryEnabled(this);
+    List<ClipboardHelper.ClipItem> items = histOn
+        ? ClipboardHelper.loadItems(this, maxAge)
+        : new ArrayList<ClipboardHelper.ClipItem>();
+
+    if (!histOn) {
+      listBody.addView(Ui.text(this, t("История буфера обмена выключена.", "Таърихи буфери мубодила хомӯш аст."), 14));
+    } else if (items.isEmpty()) {
+      listBody.addView(Ui.text(this, t("Пока пусто. Скопируйте любой текст.", "Ҳоло холӣ аст. Матнеро нусхабардорӣ кунед."), 14));
+    } else {
+      List<ClipboardHelper.ClipItem> pinned = new ArrayList<ClipboardHelper.ClipItem>();
+      List<ClipboardHelper.ClipItem> recent = new ArrayList<ClipboardHelper.ClipItem>();
+      for (ClipboardHelper.ClipItem it : items) {
+        if (it.pinned) pinned.add(it);
+        else recent.add(it);
+      }
+      if (!pinned.isEmpty()) addClipSection(listBody, t("Закреплённые", "Мустаҳкамшуда"), pinned, p);
+      if (!recent.isEmpty()) addClipSection(listBody, t("Недавние", "Навтарин"), recent, p);
+    }
+    int gridHeight = Math.max(Ui.dp(this, 140), bodyRows() * rowPixels() - Ui.dp(this, 56));
+    extra.addView(listScroll, new LinearLayout.LayoutParams(-1, gridHeight));
+
+    // Entity extraction chips (OTP / phone / email / URL)
     if (!secretField() && ModelStore.option(this, "entity_extraction", true)) {
-      int maxAge = ModelStore.number(this, "clipboard_retention_min", 60);
       String clip = ClipboardHelper.readLatest(this, maxAge);
       List<ClipboardHelper.Entity> entities = ClipboardHelper.extractEntities(clip);
       if (!entities.isEmpty()) {
@@ -1220,23 +1311,81 @@ public final class AminIme extends InputMethodService {
         extra.addView(er);
         for (ClipboardHelper.Entity en : entities) {
           String prefix = "otp".equals(en.kind) ? "🔑 " : "phone".equals(en.kind) ? "📞 " : "email".equals(en.kind) ? "✉ " : "🔗 ";
-          Button eb = key(er, prefix + ClipboardHelper.chipLabel(en.value, 18), en.value, 1, () -> {
+          Button eb = key(er, prefix + ClipboardHelper.chipLabel(en.value, 16), en.value, 1, () -> {
             insert(en.value);
             build();
           });
-          eb.setBackground(Ui.states(this, Palette.of(this).tint, true));
-          eb.setTextColor(Palette.of(this).accent);
+          eb.setBackground(Ui.states(this, p.tint, true));
+          eb.setTextColor(p.accent);
         }
       }
     }
-    Button close = Ui.button(this, t("Закрыть панель редактирования", "Пӯшидани таҳрир"));
-    close.setOnClickListener(
-        v -> {
-          press(v);
-          build();
-        });
-    extra.addView(close);
+
+    // Compact quick-edit actions bar
+    LinearLayout actionsRow = row();
+    extra.addView(actionsRow);
+    key(actionsRow, t("Копировать", "Нусха"), t("Копировать выделенный текст", "Нусхабардории матни интихобшуда"), 1.2f, () -> contextAction(android.R.id.copy));
+    key(actionsRow, t("Вырезать", "Буридан"), t("Вырезать выделенный текст", "Буридани матни интихобшуда"), 1.1f, () -> contextAction(android.R.id.cut));
+    key(actionsRow, t("Всё", "Ҳама"), t("Выделить весь текст", "Интихоби тамоми матн"), 0.8f, () -> contextAction(android.R.id.selectAll));
+    key(actionsRow, t("Отмена", "Бекор"), t("Отменить последнее изменение", "Бекор кардани охирин тағйир"), 1.0f, () -> performUndo());
+    key(actionsRow, "←", t("Курсор влево", "Курсор ба чап"), 0.7f, () -> moveCursor(KeyEvent.KEYCODE_DPAD_LEFT));
+    key(actionsRow, "→", t("Курсор вправо", "Курсор ба рост"), 0.7f, () -> moveCursor(KeyEvent.KEYCODE_DPAD_RIGHT));
     ui.post(() -> scroller.smoothScrollTo(0, 0));
+  }
+
+  private void addClipSection(LinearLayout parent, String label, List<ClipboardHelper.ClipItem> list, Palette p) {
+    TextView h = Ui.text(this, label, 13);
+    h.setTextColor(p.muted);
+    h.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 2));
+    parent.addView(h);
+    for (int i = 0; i < list.size(); i += 2) {
+      LinearLayout pair = row();
+      pair.setGravity(Gravity.TOP);
+      parent.addView(pair);
+      addClipCard(pair, list.get(i), p);
+      if (i + 1 < list.size()) {
+        addClipCard(pair, list.get(i + 1), p);
+      } else {
+        Space sp = new Space(this);
+        pair.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+      }
+    }
+  }
+
+  private void addClipCard(LinearLayout pair, ClipboardHelper.ClipItem item, Palette p) {
+    boolean selected = clipEditMode && clipSelectedIds.contains(item.id);
+    String preview = item.text.length() > 80 ? item.text.substring(0, 80) + "…" : item.text;
+    String badge = (item.pinned ? "📌 " : "") + (selected ? "✓ " : "");
+    Button card = Ui.button(this, badge + preview);
+    card.setMinWidth(0);
+    card.setMinimumWidth(0);
+    card.setMaxLines(3);
+    card.setSingleLine(false);
+    card.setGravity(Gravity.START | Gravity.TOP);
+    card.setTextSize(13);
+    card.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+    card.setBackground(Ui.keySurface(this, selected ? p.tint : p.card, selected ? p.accent : p.border));
+    card.setTextColor(selected ? p.accent : p.text);
+    card.setContentDescription((item.pinned ? t("Закреплено. ", "Мустаҳкамшуда. ") : "") + preview);
+    card.setOnClickListener(v -> {
+      press(v);
+      if (clipEditMode) {
+        if (clipSelectedIds.contains(item.id)) clipSelectedIds.remove(item.id);
+        else clipSelectedIds.add(item.id);
+        announce(t("Выбрано: ", "Интихобшуда: ") + clipSelectedIds.size());
+        renderClipboardPanel();
+      } else {
+        if (insert(item.text)) {
+          ClipboardHelper.markCurrentConsumed(this);
+          sounds.key("click");
+          build();
+        }
+      }
+    });
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 78), 1f);
+    int m = Ui.dp(this, 3);
+    lp.setMargins(m, m, m, m);
+    pair.addView(card, lp);
   }
 
   private void performUndo() {
@@ -1687,6 +1836,7 @@ public final class AminIme extends InputMethodService {
   @Override
   public void onStartInputView(EditorInfo info, boolean restarting) {
     super.onStartInputView(info, restarting);
+    if (!secretField(info)) ClipboardHelper.recordCurrentClip(this);
     boolean reuse = restarting && !secretField(info) && !voiceRunning && rendered!=null
         && grid!=null && grid.getVisibility()==View.VISIBLE && extra.getVisibility()==View.GONE
         && mic.isEnabled() && rendered.equals(appearance());
@@ -1751,6 +1901,12 @@ public final class AminIme extends InputMethodService {
     cancelTouch();
     dismissCharPopup();
     hideKeyPreview();
+    if (clipboardManager != null) {
+      try {
+        clipboardManager.removePrimaryClipChangedListener(clipListener);
+      } catch (RuntimeException ignored) {
+      }
+    }
     destroyed = true;
     cancelVoice();
     if (keySpeech != null) keySpeech.close();
@@ -1765,6 +1921,7 @@ public final class AminIme extends InputMethodService {
   private void updateVoiceControl() {
     if (mic == null) return;
     boolean finishing = voiceRunning && (stopRequested || cancelRequested);
+    boolean enabledNow = !finishing;
     String label =
         voiceRunning
             ? finishing
@@ -1772,11 +1929,18 @@ public final class AminIme extends InputMethodService {
                 : t("Остановить голосовой ввод", "Боздоштани воридкунии овозӣ")
             : t("Начать голосовой ввод. Язык: ", "Оғози воридкунии овозӣ. Забон: ")
                 + VoiceCatalog.name(voiceLanguage());
-    mic.setContentDescription(label);
-    mic.setImageDrawable(new KeyIcon(voiceRunning ? "stop" : "mic"));
-    mic.setBackground(Ui.states(this, voiceRunning ? 0xffa51e42 : Palette.of(this).tint));
-    ((KeyIcon) mic.getDrawable()).color(voiceRunning ? 0xffffffff : Palette.of(this).accent);
-    mic.setEnabled(!finishing);
+    if (!label.equals(lastMicLabel) || lastMicRunning != voiceRunning || lastMicEnabled != enabledNow) {
+      lastMicLabel = label;
+      lastMicRunning = voiceRunning;
+      lastMicEnabled = enabledNow;
+      mic.setContentDescription(label);
+      mic.setImageDrawable(new KeyIcon(voiceRunning ? "stop" : "mic"));
+      mic.setBackground(Ui.states(this, voiceRunning ? 0xffa51e42 : Palette.of(this).tint));
+      ((KeyIcon) mic.getDrawable()).color(voiceRunning ? 0xffffffff : Palette.of(this).accent);
+      mic.setEnabled(enabledNow);
+      mic.setFocusable(true);
+      mic.setClickable(enabledNow);
+    }
   }
 
   private void requestVoiceStop() {
@@ -1821,6 +1985,14 @@ public final class AminIme extends InputMethodService {
     extra.addView(cancel, new LinearLayout.LayoutParams(-1, -2));
     updateVoiceControl();
     scroller.scrollTo(0, 0);
+    if (mic != null) {
+      mic.post(() -> {
+        if (mic != null && mic.isShown()) {
+          mic.performAccessibilityAction(
+              android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+        }
+      });
+    }
   }
 
   private boolean secretField() {

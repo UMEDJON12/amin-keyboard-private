@@ -259,8 +259,9 @@ final class TouchBoard extends ScrollView {
   private void updateHovered(View next) {
     if (next == hoveredKey) return;
     if (hoveredKey != null) {
+      // Do NOT send TYPE_VIEW_HOVER_EXIT (256) while sliding!
+      // Sending 256 mid-slide re-enables clickable and causes Jieshuo to click every crossed key.
       hoveredKey.setPressed(false);
-      ime.onHoverKeyExit(hoveredKey);
     }
     hoveredKey = next;
     if (hoveredKey != null) {
@@ -276,7 +277,6 @@ final class TouchBoard extends ScrollView {
   private void clearHover() {
     if (hoveredKey != null) {
       hoveredKey.setPressed(false);
-      ime.onHoverKeyExit(hoveredKey);
       hoveredKey = null;
     }
     hoverActive = false;
