@@ -55,9 +55,9 @@ jobs:
           export ANDROID_JAR="$ANDROID_SDK_ROOT/platforms/android-35/android.jar"
           export R8_JAR="$BUILD_TOOLS/lib/d8.jar"
           bash build.sh
-          "$BUILD_TOOLS/zipalign" -c -v 4 outputs/Amin-Keyboard-0.17.0-universal.apk | tail -n 15
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs outputs/Amin-Keyboard-0.17.0-universal.apk
-          ls -lh outputs/Amin-Keyboard-0.17.0-universal.apk
+          "$BUILD_TOOLS/zipalign" -c -v 4 outputs/Amin-Keyboard-0.18.0-universal.apk | tail -n 15
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs outputs/Amin-Keyboard-0.18.0-universal.apk
+          ls -lh outputs/Amin-Keyboard-0.18.0-universal.apk
 
       - name: Cleanup keystore
         if: always()
@@ -66,8 +66,8 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Amin-Keyboard-0.17.0-universal
-          path: outputs/Amin-Keyboard-0.17.0-universal.apk
+          name: Amin-Keyboard-0.18.0-universal
+          path: outputs/Amin-Keyboard-0.18.0-universal.apk
           if-no-files-found: error
 
       - name: Create or update release
@@ -75,10 +75,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v0.17.0"
-          APK="outputs/Amin-Keyboard-0.17.0-universal.apk"
+          TAG="v0.18.0"
+          APK="outputs/Amin-Keyboard-0.18.0-universal.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
           else
-            gh release create "$TAG" "$APK" --title "Amin Keyboard 0.17.0" --notes "Fix Gemini Live duplicate text & main-thread socket close crash; Lift-to-Type default ON with 650ms dedup; smart one-shot clipboard paste chip; Tajik layout toggle (Gboard 3-row vs all 35 separate letters with ӯ/ё/ғ); removed one-handed mode; expanded height/spacing/font size limits."
+            gh release create "$TAG" "$APK" --title "Amin Keyboard 0.18.0" --notes "Smart 60ms debounced hover-exit Lift-to-Type (zero false typing while sliding, strict double-tap when off), fast Delete with Lift-to-Type + cached BreakIterator + 45ms repeat, inline Gemini Live keeping keyboard visible, fixed full-width row geometry (minWidth=0, adaptive gapH/gapV)."
           fi

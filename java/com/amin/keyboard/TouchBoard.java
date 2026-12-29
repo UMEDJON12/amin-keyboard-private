@@ -36,7 +36,7 @@ final class TouchBoard extends ScrollView {
             return;
           }
           repeated = true;
-          if (ime.deleteStep() && deleteValid()) timer.postDelayed(this, 85);
+          if (ime.deleteStep() && deleteValid()) timer.postDelayed(this, 45);
         }
       };
 
@@ -295,7 +295,7 @@ final class TouchBoard extends ScrollView {
         scrubbingDelete = false;
         del.setPressed(true);
         ime.exploreKey(del);
-        timer.postDelayed(repeatDelete, ime.longPressDelayMs());
+        timer.postDelayed(repeatDelete, Math.min(350, ime.longPressDelayMs()));
         return true;
       }
       if (ime.readerOwnsGestures()) {

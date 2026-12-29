@@ -127,8 +127,8 @@ final class BoardPreview extends View {
     for (int r = 0; r < rows.length; r++) {
       String line = rows[r];
       boolean last = r == rows.length - 1;
-      float w = 320f / (last ? line.length() + 2.8f : max);
-      float x = (320 - line.length() * w) / 2;
+      float w = last ? 320f / (line.length() + 2.8f) : 320f / line.length();
+      float x = last ? (320 - line.length() * w) / 2 : 0;
       if (last) drawKey(c, 0, y, x, "fa".equals(code) ? "نیم" : "@shift", false, false);
       for (int i = 0; i < line.length(); i++) {
         String letter = line.substring(i, i + 1);

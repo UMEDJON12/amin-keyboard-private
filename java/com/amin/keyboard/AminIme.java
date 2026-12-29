@@ -37,6 +37,22 @@ public final class AminIme extends InputMethodService {
   private volatile String lastVoiceDiag = "";
   private View lastHoverCommitKey;
   private long lastHoverCommitMs = -1;
+  private View pendingHoverKey;
+  private android.icu.text.BreakIterator charIterator;
+  private volatile boolean inlineLiveMode;
+  private static final long HOVER_COMMIT_DELAY_MS = 60L;
+  private static final long HOVER_DEDUP_MS = 700L;
+  private final Runnable pendingHoverCommit = () -> {
+    View v = pendingHoverKey;
+    pendingHoverKey = null;
+    if (v == null || destroyed || (voiceRunning && !inlineLiveMode)) return;
+    if (!liftToTypeActive()) return;
+    if (v == deleteTarget() || (isCharacterKey(v) && currentEntry(v))) {
+      lastHoverCommitKey = v;
+      lastHoverCommitMs = SystemClock.uptimeMillis();
+      releaseKey(v);
+    }
+  };
   private boolean compositionPossible = true;
   private long clickNs = -1, exitNs = -1, hoverGap = -1;
   private View exitedKey;
@@ -60,7 +76,7 @@ public final class AminIme extends InputMethodService {
         return super.performAccessibilityAction(host,action,args);
       if (!currentEntry(host)) return false;
       if (scroller!=null) scroller.panelInput.accessibilityClick(host);
-      if (host == lastHoverCommitKey && SystemClock.uptimeMillis() - lastHoverCommitMs < 650) {
+      if (host == lastHoverCommitKey && SystemClock.uptimeMillis() - lastHoverCommitMs < HOVER_DEDUP_MS) {
         lastHoverCommitKey = null;
         return true;
       }
@@ -92,35 +108,47 @@ public final class AminIme extends InputMethodService {
     return false;
   }
 
-  private <T extends View> T entry(T key) {
-    entryKeys.add(key);
-    directKeys.add(key);
-    key.setAccessibilityDelegate(entryDelegate);
-    key.setOnHoverListener((view,event)->{
-      int action=event.getActionMasked();
-      if (action==MotionEvent.ACTION_HOVER_ENTER) {
+  private void cancelPendingHover() {
+    if (pendingHoverKey != null) {
+      ui.removeCallbacks(pendingHoverCommit);
+      pendingHoverKey = null;
+    }
+  }
+
+  private void attachHoverBehavior(View key) {
+    key.setOnHoverListener((view, event) -> {
+      int action = event.getActionMasked();
+      if (action == MotionEvent.ACTION_HOVER_ENTER) {
         exitedKey = null;
         exitNs = -1;
-      } else if (action==MotionEvent.ACTION_HOVER_EXIT) {
+        // Finger slid onto another key -> cancel any pending hover commit from the previous key.
+        cancelPendingHover();
+      } else if (action == MotionEvent.ACTION_HOVER_EXIT) {
         if (!secretField()) {
-          exitedKey=view;
-          exitNs=SystemClock.elapsedRealtimeNanos();
+          exitedKey = view;
+          exitNs = SystemClock.elapsedRealtimeNanos();
         }
-        if (liftToTypeActive() && isCharacterKey(view) && currentEntry(view)) {
-          lastHoverCommitKey = view;
-          lastHoverCommitMs = SystemClock.uptimeMillis();
-          releaseKey(view);
-          return true;
+        if (liftToTypeActive() && (view == deleteTarget() || (isCharacterKey(view) && currentEntry(view)))) {
+          cancelPendingHover();
+          pendingHoverKey = view;
+          ui.postDelayed(pendingHoverCommit, HOVER_COMMIT_DELAY_MS);
         }
       }
       return false;
     });
+  }
+
+  private <T extends View> T entry(T key) {
+    entryKeys.add(key);
+    directKeys.add(key);
+    key.setAccessibilityDelegate(entryDelegate);
+    attachHoverBehavior(key);
     return key;
   }
 
   private boolean liftToTypeActive() {
     return !destroyed
-        && !voiceRunning
+        && (!voiceRunning || inlineLiveMode)
         && ModelStore.option(this, "lift_to_type", true)
         && keySpeech != null
         && keySpeech.readerActive();
@@ -385,6 +413,7 @@ public final class AminIme extends InputMethodService {
   }
 
   private void cancelTouch() {
+    cancelPendingHover();
     resetSpace();
     resetTiming();
     if (scroller != null) scroller.cancelGesture();
@@ -606,10 +635,15 @@ public final class AminIme extends InputMethodService {
         String chars = rows[ri];
         LinearLayout r = row();
         grid.addView(r);
-        float pad = (max - chars.length()) / 2f;
         boolean last = page == 0 && ri == rows.length - 1;
+        // Keep horizontal margins compact so dense rows (12-15 keys) never clip or squish!
+        int gapH = chars.length() >= 13 ? Math.min(gap, 1)
+            : chars.length() >= 11 ? Math.min(gap, 2)
+            : Math.min(gap, 3);
+        float edgePad = 0f;
+        if (!last && page == 0 && chars.length() <= 9 && max >= 10) edgePad = 0.25f;
         if (last) { if (fa) halfSpace(r,1.4f); else addShift(r, 1.4f); }
-        else if (pad > 0) spacer(r, pad);
+        else if (edgePad > 0f) spacer(r, edgePad);
         for (int i = 0; i < chars.length(); i++) {
           final String ch = chars.substring(i, i + 1);
           final int rowIdx = ri, colIdx = i;
@@ -625,11 +659,16 @@ public final class AminIme extends InputMethodService {
                       updateCase();
                     }
                   });
+          LinearLayout.LayoutParams klp = (LinearLayout.LayoutParams) b.getLayoutParams();
+          klp.setMargins(Ui.dp(this, gapH), Ui.dp(this, gap), Ui.dp(this, gapH), Ui.dp(this, gap));
+          b.setLayoutParams(klp);
+          b.setMinWidth(0);
+          b.setMinimumWidth(0);
           entry(b);
-          int hPad = chars.length() > 12 ? 0 : Ui.dp(this, 1);
+          int hPad = chars.length() > 10 ? 0 : Ui.dp(this, 1);
           b.setPadding(hPad, 0, hPad, 0);
           b.setSingleLine(true);
-          fit(b, Math.round(25 * fScale));
+          fit(b, Math.round((chars.length() >= 14 ? 22 : 26) * fScale));
           b.setTypeface(android.graphics.Typeface.DEFAULT);
           if (page == 0 && ModelStore.option(this, "heavy_letters", false))
             b.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -648,7 +687,7 @@ public final class AminIme extends InputMethodService {
           }
         }
         if (last) addDelete(r,1.4f);
-        else if (pad > 0) spacer(r, pad);
+        else if (edgePad > 0f) spacer(r, edgePad);
       }
     }
     bottom = row();
@@ -854,8 +893,8 @@ public final class AminIme extends InputMethodService {
     actions.put(b, kind);
     b.setOnClickListener(v -> runKey(v,action));
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, height()), weight);
-    int margin = Ui.dp(this, gap);
-    lp.setMargins(margin, margin, margin, margin);
+    int gH = Math.min(gap, 2);
+    lp.setMargins(Ui.dp(this, gH), Ui.dp(this, gap), Ui.dp(this, gH), Ui.dp(this, gap));
     row.addView(b, lp);
     return b;
   }
@@ -913,6 +952,8 @@ public final class AminIme extends InputMethodService {
   // A standalone accessibility long-click has no matching finger-up event.
   // Never start an open-ended repeat from it.
   private void enableDeleteHold(ImageButton b) {
+    attachHoverBehavior(b);
+    b.setMinimumWidth(0);
     b.setOnLongClickListener(v -> {
       if (v!=deleteTarget()) return false;
       if (scroller!=null) scroller.cancelGesture();
@@ -931,6 +972,10 @@ public final class AminIme extends InputMethodService {
       @Override public boolean performAccessibilityAction(View view,int action,Bundle args) {
         if (action==android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) {
           if (view!=deleteTarget()) return false;
+          if (view == lastHoverCommitKey && SystemClock.uptimeMillis() - lastHoverCommitMs < HOVER_DEDUP_MS) {
+            lastHoverCommitKey = null;
+            return true;
+          }
           if (scroller!=null && scroller.cancelDeleteForClick()) return true;
         }
         return super.performAccessibilityAction(view,action,args);
@@ -1160,15 +1205,17 @@ public final class AminIme extends InputMethodService {
 
   private Button key(LinearLayout r, String text, String desc, float weight, Runnable action) {
     Button b = Ui.button(this, text);
+    b.setMinWidth(0);
+    b.setMinimumWidth(0);
     b.setPadding(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
     b.setSingleLine(true);
     b.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
     fit(b, text.length() == 1 ? 22 : page == 2 && text.codePointAt(0) > 255 ? 23 : 15);
     b.setContentDescription(desc);
     b.setOnClickListener(v -> runKey(v,action));
+    int gH = Math.min(gap, 2);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, height()), weight);
-    int margin = Ui.dp(this, gap);
-    lp.setMargins(margin, margin, margin, margin);
+    lp.setMargins(Ui.dp(this, gH), Ui.dp(this, gap), Ui.dp(this, gH), Ui.dp(this, gap));
     r.addView(b, lp);
     return b;
   }
@@ -1177,7 +1224,7 @@ public final class AminIme extends InputMethodService {
     b.setHorizontallyScrolling(false);
     b.setMaxLines(1);
     b.setEllipsize(null);
-    int hi = Math.max(12, Math.min(48, max));
+    int hi = Math.max(12, Math.min(42, max));
     b.setAutoSizeTextTypeUniformWithConfiguration(
         8, hi, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
   }
@@ -1412,8 +1459,9 @@ public final class AminIme extends InputMethodService {
     InputConnection c = getCurrentInputConnection();
     if (c == null) return false;
     try {
-      CharSequence selected = c.getSelectedText(0);
       boolean feedback = enabled("read_delete") && speakable();
+      boolean secret = secretField();
+      CharSequence selected = c.getSelectedText(0);
       String removed = null;
       boolean ok;
       if (selected != null && selected.length() > 0) {
@@ -1421,23 +1469,33 @@ public final class AminIme extends InputMethodService {
           removed = selected.toString();
         ok = c.commitText("", 1);
       } else {
-        CharSequence before = c.getTextBeforeCursor(secretField() ? 2 : 64, 0);
+        int lookback = secret ? 2 : (feedback ? 32 : 8);
+        CharSequence before = c.getTextBeforeCursor(lookback, 0);
         if (before == null || before.length() == 0) return false;
         String suffix = before.toString();
-        android.icu.text.BreakIterator boundary =
-            android.icu.text.BreakIterator.getCharacterInstance(Locale.ROOT);
-        boundary.setText(suffix);
-        // The user entered the Persian half-space with a separate key.
-        // ICU otherwise groups a trailing ZWNJ with its preceding character.
-        int start = suffix.endsWith("\u200c") ? suffix.length()-1 : boundary.preceding(suffix.length());
-        if (start < 0 || (start == 0 && suffix.length() == 64))
-          start = suffix.offsetByCodePoints(suffix.length(), -1);
+        int len = suffix.length();
+        // Fast path for single ASCII/BMP character without allocating BreakIterator.
+        char last = suffix.charAt(len - 1);
+        int start;
+        if (last != '\u200c' && last < 0xD800 && (len < 2 || suffix.charAt(len - 2) < 0x0300)) {
+          start = len - 1;
+        } else if (suffix.endsWith("\u200c")) {
+          start = len - 1;
+        } else {
+          if (charIterator == null) {
+            charIterator = android.icu.text.BreakIterator.getCharacterInstance(Locale.ROOT);
+          }
+          charIterator.setText(suffix);
+          start = charIterator.preceding(len);
+          if (start < 0 || (start == 0 && len == lookback))
+            start = suffix.offsetByCodePoints(len, -1);
+        }
         removed = suffix.substring(start);
-        ok = c.deleteSurroundingTextInCodePoints(removed.codePointCount(0, removed.length()), 0);
-        if (!ok) ok = c.deleteSurroundingText(removed.length(), 0);
+        int delChars = len - start;
+        ok = c.deleteSurroundingText(delChars, 0);
       }
       if (ok) {
-        if (removed != null && !secretField()) clipHelper.recordDelete(removed);
+        if (removed != null && !secret) clipHelper.recordDelete(removed);
         sounds.key("delete");
         if (feedback && c == getCurrentInputConnection()) say(SpokenKeys.deleted(removed, lang()), "read_delete");
       }
@@ -1740,12 +1798,20 @@ public final class AminIme extends InputMethodService {
       recording = false;
       stopRequested = false;
       cancelRequested = false;
-      panel(
-          ("gemini_live".equals(engineMode) ? "Gemini Live" : "Gemini")
-              + " — " + t("подготовка микрофона", "омодасозии микрофон"));
       if ("gemini_live".equals(engineMode)) {
+        boolean rt = ModelStore.option(this, "gemini_realtime_insert", true);
+        if (rt) {
+          // Keep the keyboard visible on screen — just turn mic button into red Stop!
+          inlineLiveMode = true;
+          updateVoiceControl();
+        } else {
+          inlineLiveMode = false;
+          panel("Gemini Live — " + t("подготовка микрофона", "омодасозии микрофон"));
+        }
         new Thread(() -> recognizeGeminiLive(lang(), token, target), "AminGeminiLive").start();
       } else {
+        inlineLiveMode = false;
+        panel("Gemini — " + t("подготовка микрофона", "омодасозии микрофон"));
         new Thread(() -> recognizeGeminiBatch(lang(), token, target), "AminGeminiBatch").start();
       }
       return;
@@ -1978,11 +2044,14 @@ public final class AminIme extends InputMethodService {
       final String err = errHolder[0];
       ui.post(() -> {
         liveDone.set(true);
+        boolean wasInline = inlineLiveMode;
+        inlineLiveMode = false;
         voiceRunning = false;
         if (keySpeech != null) keySpeech.setMuted(false);
         if (destroyed || !shown) return;
         boolean cancelled = cancelRequested;
-        build();
+        if (wasInline) updateVoiceControl();
+        else build();
         try {
           if (token == generation && !secretField() && target == getCurrentInputConnection()) {
             if (realtimeInsert) {
